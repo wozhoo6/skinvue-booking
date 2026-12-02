@@ -448,6 +448,7 @@ function AdminClinicsContent() {
         'Phone Clicks',
         'Website Clicks',
         'Appointment Clicks',
+        'Booking Requests',
         'Map Clicks',
         'Total',
       ];
@@ -459,6 +460,7 @@ function AdminClinicsContent() {
           row.PHONE_CLICKED || 0,
           row.WEBSITE_CLICKED || 0,
           row.APPOINTMENT_CLICKED || 0,
+          row.BOOKING_REQUESTED || 0,
           row.MAP_CLICKED || 0,
           row.total,
         ]
@@ -938,6 +940,10 @@ function AdminClinicsContent() {
                   <span className="admin-stat-label">Appointment Clicks</span>
                 </div>
                 <div className="admin-stat-tile">
+                  <span className="admin-stat-value">{report.totals.BOOKING_REQUESTED || 0}</span>
+                  <span className="admin-stat-label">Booking Requests</span>
+                </div>
+                <div className="admin-stat-tile">
                   <span className="admin-stat-value">{report.totals.clinics_receiving_referrals}</span>
                   <span className="admin-stat-label">Clinics Receiving Referrals</span>
                 </div>
@@ -1027,6 +1033,7 @@ function AdminClinicsContent() {
                     <th>Phone</th>
                     <th>Website</th>
                     <th>Appointment</th>
+                    <th>Booking Requests</th>
                     <th>Map</th>
                     <th>Total</th>
                   </tr>
@@ -1039,13 +1046,14 @@ function AdminClinicsContent() {
                       <td>{row.PHONE_CLICKED || 0}</td>
                       <td>{row.WEBSITE_CLICKED || 0}</td>
                       <td>{row.APPOINTMENT_CLICKED || 0}</td>
+                      <td>{row.BOOKING_REQUESTED || 0}</td>
                       <td>{row.MAP_CLICKED || 0}</td>
                       <td className="admin-report-total-cell">{row.total}</td>
                     </tr>
                   ))}
                   {(!report || report.by_clinic.length === 0) && (
                     <tr>
-                      <td colSpan={7} className="admin-clinics-empty">
+                      <td colSpan={8}className="admin-clinics-empty">
                         No clinic interactions match the current filters yet.
                       </td>
                     </tr>
