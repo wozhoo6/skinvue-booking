@@ -2,12 +2,12 @@
  * Approximate location from the visitor's IP address, so the clinic page can show
  * nearby clinics on load without the browser's location permission prompt.
  *
- * The lookup runs in the `detect-location` Supabase Edge Function (it holds the
- * ipgeolocation.io key). It answers { located: true, city, region, lat, lng }, or
- * { located: false } whenever it has nothing usable. An IP only gives a city-level
- * guess, so callers should search a wider radius than for GPS and let people correct it.
+ * The lookup runs in the API (GET /location/detect, which holds the ipgeolocation.io
+ * key). It answers { located: true, city, region, lat, lng }, or { located: false }
+ * whenever it has nothing usable. An IP only gives a city-level guess, so callers
+ * should search a wider radius than for GPS and let people correct it.
  */
-import { functionUrl } from './supabase';
+import { api } from '../api';
 
 const CACHE_KEY = 'wss_approx_location';
 const TIMEOUT_MS = 4000;
@@ -45,10 +45,6 @@ function writeCache(place) {
   }
 }
 
-// Dev only: pretend to be at this IP (needs ALLOW_IP_OVERRIDE=true on the local function).
-// Lets you try the page from outside the area the clinic data covers.
-const devFakeIp = () => (import.meta.env.DEV && import.meta.env.VITE_DEV_FAKE_IP) || '';
-
 /**
  * Resolves to { city, region, lat, lng } or null. Never throws: any failure (no network,
  * timeout, daily limit, unknown IP) just means the page works as it did before, with
@@ -56,22 +52,14 @@ const devFakeIp = () => (import.meta.env.DEV && import.meta.env.VITE_DEV_FAKE_IP
  * so a refresh does not use another lookup.
  */
 export async function detectApproxLocation() {
-  if (!import.meta.env.VITE_SUPABASE_URL) return null;
-
-  const fakeIp = devFakeIp();
-  if (!fakeIp) {
-    const cached = readCache();
-    if (cached) return cached;
-  }
+  const cached = readCache();
+  if (cached) return cached;
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
   try {
-    const url = functionUrl('detect-location') + (fakeIp ? `?ip=${encodeURIComponent(fakeIp)}` : '');
-    const res = await fetch(url, { signal: controller.signal });
-    if (!res.ok) return null;
-    const place = normalizeLocation(await res.json());
-    if (place && !fakeIp) writeCache(place);
+    const place = normalizeLocation(await api.location.detect({ signal: controller.signal }));
+    if (place) writeCache(place);
     return place;
   } catch {
     return null;

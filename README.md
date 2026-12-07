@@ -2,7 +2,7 @@
 
 Dermatologist referral and clinic booking app. Visitors search for clinics, view details and hours, and send an appointment request. Staff review requests and edit clinic details in the admin pages.
 
-This app was split out of the skinvue AI skin-screening app and has no connection to it. It is a static React single-page app with no server of its own. All data comes from a [Supabase](https://supabase.com) project.
+This app was split out of the skinvue AI skin-screening app and has no connection to it. It is a static React single-page app with no server of its own. All data comes from the booking API (a Laravel app, `booking-api`, deployed on Render).
 
 ## Pages
 
@@ -21,7 +21,7 @@ This app was split out of the skinvue AI skin-screening app and has no connectio
 - React 18, React Router 6, Vite 5
 - Plain CSS per component, with shared tokens in `src/components/css/theme.css`
 - Vitest for unit tests
-- Supabase (Postgres functions called over REST)
+- The booking API (Laravel), called over REST
 
 ## Getting started
 
@@ -29,7 +29,7 @@ Requires Node.js 18 or later.
 
 ```bash
 npm install
-cp .env.example .env   # then fill in the two values below
+cp .env.example .env   # then set VITE_API_URL
 npm run dev
 ```
 
@@ -44,29 +44,28 @@ npm run dev
 
 | Variable | Description |
 |---|---|
-| `VITE_SUPABASE_URL` | The Supabase project URL |
-| `VITE_SUPABASE_PUBLISHABLE_KEY` | The Supabase publishable (anon) key |
+| `VITE_API_URL` | Base URL of the booking API, no trailing slash (e.g. `https://wss-booking-api.onrender.com`) |
 
-Only the publishable key belongs in this app. It is safe in the browser because the database tables are locked and the key can only run the API functions. Never put a secret or `service_role` key here. `.env` is git-ignored.
+Nothing secret belongs in this app. `.env` is git-ignored. The API must list this site's origin (and `http://localhost:5173` for development) in its CORS allowed origins.
 
-## How it talks to Supabase
+## How it talks to the API
 
-`src/lib/supabase.js` is a small client that calls Postgres functions as `POST {VITE_SUPABASE_URL}/rest/v1/rpc/<function>`. The functions, tables and migrations live in the separate `wss-clinic-referrals` repo, not here.
+Pages and components only render. Hooks in `src/hooks/` hold the state (loading, paging, errors) and call `src/api/`, which does the fetching: one file per resource (`places`, `bookings`, `referrals`, `auth`, `admin/*`), re-exported as `api` from `src/api/index.js`. Options are camelCase at the call site and become snake_case on the wire. The API wraps the Postgres functions that live in the separate `wss-clinic-referrals` repo; the endpoints are in `booking-api/routes/api.php`.
 
-- **Public functions:** `search_places`, `nearby_places`, `get_place`, `track_referral_interaction`, `submit_booking_request`, `admin_check`.
-- **Admin functions:** every `admin_*` function takes the admin key as `p_admin_key`.
+- **Public:** nearby and search (`useClinicSearch`), clinic details (`useClinic`), the booking form (`useSubmitBooking`), plus the tracked redirect and IP location, which `utils/referralTracking.js` and `lib/ipLocation.js` call directly.
+- **Admin:** `api.admin.*` sends the session token as `Authorization: Bearer ...`. A 401 on any admin call clears the session and returns to the key gate (`session.onExpire`), so pages don't handle it.
 
-Appointment requests are stored in Supabase. The Microsoft Teams notification is sent by a database trigger there, so nothing for it lives in this app.
+Appointment requests are stored in the database. The Microsoft Teams notification is sent from there, so nothing for it lives in this app.
 
 ## Admin access
 
 The admin pages are protected by a single shared admin key, not by user accounts.
 
 1. Open any `/admin` page and enter the key.
-2. The app checks it with `admin_check` and keeps it in `sessionStorage` for the browser session.
-3. The key is sent with each admin call and checked against a hash in the database.
+2. The app sends it once to `POST /auth/admin-login` and gets back a bearer token. The token (not the key) is kept in `sessionStorage` for the browser session.
+3. The token is sent with each admin call. When it expires or is rejected (HTTP 401), the app returns to the key gate.
 
-The key is set in the Supabase SQL editor with `select private.set_admin_key('<key>')`. It must be at least 12 characters. See the `wss-clinic-referrals` repo for details.
+The key is set in the database with `select private.set_admin_key('<key>')` and must be at least 12 characters. See the `wss-clinic-referrals` repo for details.
 
 ## Project structure
 
@@ -82,23 +81,24 @@ src/
     SiteShell.jsx               header, footer and phone bottom nav
     ClinicDetailsModal.jsx, AppointmentRequestModal.jsx, ContactView.jsx
     Icons.jsx
-    admin/                      AdminShell (key gate), PlaceEditor
+    admin/                      AdminShell (key gate), the Clinics tabs, PlaceEditor
     css/                        theme.css, SiteShell.css, ContactView.css
-  hooks/                        useBookingRequests, useMediaQuery
-  lib/                          supabase, bookingApi, placeAdminApi
-  utils/                        clinicHours, hoursEditor, referralTracking
+  hooks/                        state and loading for each feature (useAdminAuth, useBookingRequests, ...)
+  api/                          fetch, token session and one file per resource
+  lib/                          ipLocation
+  utils/                        clinicHours, hoursEditor, paging, referralReport, referralTracking
 ```
 
 ## Known leftovers from the split
 
 - The page title, description and `manifest.json` name still say "AI Skin Screening".
-- `src/utils/referralTracking.js` still creates a screening id and sends `source: 'ai_screening_results'` to Supabase. The database column default also uses that value.
+- `src/utils/referralTracking.js` still creates a screening id and sends `source: 'ai_screening_results'` to the API. The database column default also uses that value.
 
 ## Deploy (Vercel)
 
 The app builds to static files in `dist/` (`npm run build`); Vercel detects Vite on its own.
 
-- **Environment variables** (Project Settings, for Production, Preview and Development): `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`. They are read at **build time**, so after changing one, redeploy. Only the publishable key belongs here. Never the secret or `service_role` key, and never the admin key (that is typed in the browser).
+- **Environment variables** (Project Settings, for Production, Preview and Development): `VITE_API_URL`. It is read at **build time**, so after changing it, redeploy. Never put the admin key here (that is typed in the browser).
 - **`vercel.json`** sends every path that is not a real file to `index.html`, so a refresh or a shared link on `/admin`, `/contact` and the other client-side routes works.
 - **Test phase only:** `vercel.json` also adds an `X-Robots-Tag: noindex, nofollow` header so the test site stays out of search engines. Remove that header before a real launch.
 - Give testers the **Production** URL (from `main`). Preview deployments from other branches are behind Vercel's login by default.

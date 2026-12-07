@@ -1,26 +1,9 @@
-import React, { createContext, useCallback, useContext, useState } from 'react';
+import React, { useState } from 'react';
 import { Link, NavLink } from 'react-router-dom';
-import { isAdminKeyError } from '../../lib/supabase';
-import { adminCheck } from '../../lib/bookingApi';
+import { isUnauthorized, ApiError } from '../../api';
+import { useAdminAuth } from '../../hooks/useAdminAuth';
 import { Icon, LogoMark } from '../Icons';
 import './admin.css';
-
-const ADMIN_KEY_STORAGE = 'wss_admin_key';
-
-const AdminContext = createContext(null);
-
-/** { adminKey, signOut } for pages inside <AdminShell>. Pass adminKey as p_admin_key to the admin RPCs. */
-export function useAdmin() {
-  return useContext(AdminContext);
-}
-
-function readStoredKey() {
-  try {
-    return sessionStorage.getItem(ADMIN_KEY_STORAGE) || '';
-  } catch {
-    return '';
-  }
-}
 
 // Shared admin formatting helpers -------------------------------------------
 
@@ -95,29 +78,20 @@ export function formatTimestamp(value) {
 
 // Admin key gate ------------------------------------------------------------
 
-function AdminKeyGate({ onUnlock }) {
-  const [key, setKey] = useState('');
-  const [checking, setChecking] = useState(false);
-  const [error, setError] = useState(null);
+function signInErrorMessage(error) {
+  if (!error) return null;
+  if (isUnauthorized(error)) return 'That admin key isn’t valid.';
+  if (error instanceof ApiError) return error.message;
+  return 'Couldn’t reach the server.';
+}
 
-  const handleSubmit = async (e) => {
+function AdminKeyGate({ onSignIn, checking, error }) {
+  const [key, setKey] = useState('');
+
+  const handleSubmit = (e) => {
     e.preventDefault();
     const trimmed = key.trim();
-    if (!trimmed) return;
-    setChecking(true);
-    setError(null);
-    try {
-      // admin_check raises errcode 28000 unless the key matches the one set
-      // in the database (private.set_admin_key).
-      await adminCheck(trimmed);
-      onUnlock(trimmed);
-    } catch (err) {
-      if (isAdminKeyError(err)) setError('That admin key isn’t valid.');
-      else if (err?.name === 'RpcError') setError(err.message);
-      else setError('Couldn’t reach the server.');
-    } finally {
-      setChecking(false);
-    }
+    if (trimmed) onSignIn(trimmed);
   };
 
   return (
@@ -166,77 +140,53 @@ const NAV = [
   { to: '/admin/clinics', label: 'Clinics', icon: 'pin' },
 ];
 
-/**
- * Every /admin page renders inside this. Nothing on the page (not even the
- * nav) shows until a valid admin key is entered; the key is kept for this
- * browser tab only (sessionStorage) and checked by the server on every call.
- */
+/** Every /admin page renders inside this; nothing shows until the admin key is accepted, and a rejected token brings the gate back. */
 function AdminShell({ title, subtitle, actions, children }) {
-  const [adminKey, setAdminKey] = useState(readStoredKey);
+  const { isSignedIn, signIn, signOut, signingIn, error } = useAdminAuth();
 
-  const unlock = (key) => {
-    try {
-      sessionStorage.setItem(ADMIN_KEY_STORAGE, key);
-    } catch {
-      // private mode: the key just won't survive a reload
-    }
-    setAdminKey(key);
-  };
-
-  const signOut = useCallback(() => {
-    try {
-      sessionStorage.removeItem(ADMIN_KEY_STORAGE);
-    } catch {
-      // ignore
-    }
-    setAdminKey('');
-  }, []);
-
-  if (!adminKey) return <AdminKeyGate onUnlock={unlock} />;
-
-  const value = { adminKey, signOut };
+  if (!isSignedIn) {
+    return <AdminKeyGate onSignIn={signIn} checking={signingIn} error={signInErrorMessage(error)} />;
+  }
 
   return (
-    <AdminContext.Provider value={value}>
-      <div className="ad-shell">
-        <header className="ad-topbar">
-          <div className="ad-topbar-inner">
-            <Link to="/admin" className="ad-brand">
-              <LogoMark />
-              <span>skinvue <em>Admin</em></span>
-            </Link>
-            <nav className="ad-nav" aria-label="Admin">
-              {NAV.map((item) => (
-                <NavLink
-                  key={item.to}
-                  to={item.to}
-                  end={item.end}
-                  className={({ isActive }) => `ad-nav-link${isActive ? ' is-active' : ''}`}
-                >
-                  <Icon name={item.icon} size={18} /> {item.label}
-                </NavLink>
-              ))}
-            </nav>
-            <button type="button" className="ad-signout" onClick={signOut}>
-              Sign Out
-            </button>
-          </div>
-        </header>
+    <div className="ad-shell">
+      <header className="ad-topbar">
+        <div className="ad-topbar-inner">
+          <Link to="/admin" className="ad-brand">
+            <LogoMark />
+            <span>skinvue <em>Admin</em></span>
+          </Link>
+          <nav className="ad-nav" aria-label="Admin">
+            {NAV.map((item) => (
+              <NavLink
+                key={item.to}
+                to={item.to}
+                end={item.end}
+                className={({ isActive }) => `ad-nav-link${isActive ? ' is-active' : ''}`}
+              >
+                <Icon name={item.icon} size={18} /> {item.label}
+              </NavLink>
+            ))}
+          </nav>
+          <button type="button" className="ad-signout" onClick={signOut}>
+            Sign Out
+          </button>
+        </div>
+      </header>
 
-        <main className="ad-main">
-          {(title || actions) && (
-            <div className="ad-page-head">
-              <div>
-                {title && <h1 className="ad-page-title">{title}</h1>}
-                {subtitle && <p className="ad-page-subtitle">{subtitle}</p>}
-              </div>
-              {actions && <div className="ad-page-actions">{actions}</div>}
+      <main className="ad-main">
+        {(title || actions) && (
+          <div className="ad-page-head">
+            <div>
+              {title && <h1 className="ad-page-title">{title}</h1>}
+              {subtitle && <p className="ad-page-subtitle">{subtitle}</p>}
             </div>
-          )}
-          {children}
-        </main>
-      </div>
-    </AdminContext.Provider>
+            {actions && <div className="ad-page-actions">{actions}</div>}
+          </div>
+        )}
+        {children}
+      </main>
+    </div>
   );
 }
 

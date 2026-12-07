@@ -1,21 +1,20 @@
 /**
- * Helpers for the paged Supabase functions.
+ * Helpers for the paged API endpoints.
  *
- * nearby_places and search_places take p_limit / p_offset and answer
- * { clinics, count, total, limit, offset, has_more } (migrations 20261114000001/2).
- * admin_referral_log answers { total, interactions } with the same p_limit / p_offset.
+ * GET /places/nearby and /places/search take limit / offset and answer
+ * { clinics, count, total, limit, offset, has_more }.
+ * GET /admin/referrals/log answers { total, interactions } with the same limit / offset.
  */
 
-/** Clinics per page on the public search. Matches the functions' default. */
+/** Clinics per page on the public search. Matches the API's default. */
 export const CLINIC_PAGE_SIZE = 20;
 
 /**
- * p_limit / p_offset for one page. The first page leaves p_offset out, so it also works
- * against the older functions that don't have that argument yet (the rpc() helper drops
- * undefined values); only "show more" needs the paged versions.
+ * limit / offset options for one page of api calls. The first page leaves offset out
+ * (the API starts at 0); only "show more" sends one.
  */
-export function pageParams(offset = 0, limit = CLINIC_PAGE_SIZE) {
-  return { p_limit: limit, p_offset: offset > 0 ? offset : undefined };
+export function pageOptions(offset = 0, limit = CLINIC_PAGE_SIZE) {
+  return { limit, offset: offset > 0 ? offset : undefined };
 }
 
 /**

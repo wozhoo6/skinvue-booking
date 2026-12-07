@@ -2,7 +2,6 @@ import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import AdminShell, {
-  useAdmin,
   formatWindow,
   formatTimestamp,
   REQUEST_STATUSES,
@@ -10,9 +9,8 @@ import AdminShell, {
   StatusSelect,
 } from '../components/admin/AdminShell';
 import { Icon } from '../components/Icons';
-import { isAdminKeyError } from '../lib/supabase';
-import { getAdminPlace, listClinicRequests, REQUEST_PAGE_SIZE } from '../lib/bookingApi';
-import { useBookingRequests } from '../hooks/useBookingRequests';
+import { useBookingRequests, REQUEST_PAGE_SIZE } from '../hooks/useBookingRequests';
+import { useClinicSheet } from '../hooks/useClinicSheet';
 import { WEEK_DAYS, formatDayPeriods, hasOpeningHours } from '../utils/clinicHours';
 
 const FREE_REFERRALS = 3;
@@ -39,37 +37,9 @@ export function ErrorNote({ message }) {
 
 /** Clinic details sheet, opened by clicking a clinic in the requests table. */
 export function ClinicSheet({ request, onClose }) {
-  const { adminKey, signOut } = useAdmin();
   // clinic: undefined while loading, null when it isn't in the directory.
-  const [clinic, setClinic] = useState(undefined);
-  // This clinic's requests: { total, counts_by_status, requests }
-  const [own, setOwn] = useState(null);
-  const [loadError, setLoadError] = useState(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    setClinic(undefined);
-    setOwn(null);
-    setLoadError(null);
-    Promise.all([getAdminPlace(adminKey, request.clinic_id), listClinicRequests(adminKey, request.clinic_id)])
-      .then(([place, requests]) => {
-        if (cancelled) return;
-        setClinic(place || null);
-        setOwn(requests);
-      })
-      .catch((err) => {
-        if (cancelled) return;
-        if (isAdminKeyError(err)) {
-          signOut();
-          return;
-        }
-        setClinic(null);
-        setLoadError(err?.message || 'Couldn’t load this clinic.');
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [adminKey, request.clinic_id, signOut]);
+  // own: this clinic's requests, { total, counts_by_status, requests }
+  const { clinic, own, error: loadError } = useClinicSheet(request.clinic_id);
 
   useEffect(() => {
     const onKey = (e) => e.key === 'Escape' && onClose();
