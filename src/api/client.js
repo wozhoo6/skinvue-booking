@@ -1,4 +1,7 @@
-const API_URL = (import.meta.env.VITE_API_URL || '').replace(/\/+$/, '');
+const RAW_API_URL = (import.meta.env.VITE_API_URL || '').trim();
+
+// "/" means proxy mode: calls go to this site's own /api/v1/... and the dev server or host forwards them to the API.
+const API_URL = RAW_API_URL.replace(/\/+$/, '');
 
 export const apiUrl = (path) => `${API_URL}/api/v1${path}`;
 
@@ -77,7 +80,7 @@ export async function request(
   path,
   { query, body, auth = false, token: bearer, keepalive = false, signal } = {}
 ) {
-  if (!API_URL) throw new ApiError('The API is not configured: set VITE_API_URL.');
+  if (!RAW_API_URL) throw new ApiError('The API is not configured: set VITE_API_URL.');
 
   const search = new URLSearchParams();
   Object.entries(query || {}).forEach(([key, value]) => {

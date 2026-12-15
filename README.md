@@ -44,9 +44,14 @@ npm run dev
 
 | Variable | Description |
 |---|---|
-| `VITE_API_URL` | Base URL of the booking API, no trailing slash (e.g. `https://wss-booking-api.onrender.com`) |
+| `VITE_API_URL` | Base URL of the booking API, no trailing slash (e.g. `https://wss-booking-api.onrender.com`), or `/` to use the proxy (below) |
+| `API_PROXY_TARGET` | Where the dev server forwards `/api` in proxy mode. Defaults to `http://localhost:8000` |
 
-Nothing secret belongs in this app. `.env` is git-ignored. The API must list this site's origin (and `http://localhost:5173` for development) in its CORS allowed origins.
+Nothing secret belongs in this app. `.env` is git-ignored. With a full `VITE_API_URL` the browser calls the API directly, so the API must list this site's origin (and `http://localhost:5173` for development) in its CORS allowed origins.
+
+### Proxy mode
+
+Set `VITE_API_URL=/` and the app calls its own `/api/v1/...` instead. `npm run dev` and `npm run preview` forward `/api` to `API_PROXY_TARGET`, and on Vercel the first rewrite in `vercel.json` forwards it to the Render API. The browser only ever talks to one origin, so no CORS setup is needed. The Vercel destination is fixed in `vercel.json`; change it there if the API moves.
 
 ## How it talks to the API
 
