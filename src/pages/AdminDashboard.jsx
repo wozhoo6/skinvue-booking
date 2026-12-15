@@ -1,36 +1,15 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
-import AdminShell, { useAdmin } from '../components/admin/AdminShell';
+import AdminShell from '../components/admin/AdminShell';
 import { Icon } from '../components/Icons';
-import { isAdminKeyError } from '../lib/supabase';
-import { countAdminPlaces } from '../lib/bookingApi';
+import { useAdminClinicCount } from '../hooks/useAdminClinicCount';
 import { useBookingRequests } from '../hooks/useBookingRequests';
 import { ErrorNote, RequestsTable, ClinicSheet } from './AdminRequests';
-
-/** Number of places in the clinic directory, or null while loading / on error. */
-function useClinicCount() {
-  const { adminKey, signOut } = useAdmin();
-  const [count, setCount] = useState(null);
-  useEffect(() => {
-    let cancelled = false;
-    countAdminPlaces(adminKey)
-      .then((n) => !cancelled && setCount(n))
-      .catch((err) => {
-        if (cancelled) return;
-        if (isAdminKeyError(err)) signOut();
-        else setCount(null);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [adminKey, signOut]);
-  return count;
-}
 
 function DashboardContent() {
   // Latest five requests; counts and total cover every request.
   const { requests, total, counts, loading, error, changeStatus } = useBookingRequests({ pageSize: 5 });
-  const clinicCount = useClinicCount();
+  const clinicCount = useAdminClinicCount();
   const [clinicFor, setClinicFor] = useState(null);
 
   const stats = [

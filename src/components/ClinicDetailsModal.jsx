@@ -1,6 +1,6 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { rpc } from '../lib/supabase';
+import { useClinic } from '../hooks/useClinic';
 import { trackReferralInteraction } from '../utils/referralTracking';
 import { DAY_KEYS, WEEK_DAYS, formatDayPeriods, hasOpeningHours } from '../utils/clinicHours';
 import { Icon } from './Icons';
@@ -20,34 +20,20 @@ function ClinicDetailsModal({ clinicId, distanceKm, onClose, onBook }) {
   const hasTrackedView = useRef(null);
   const closeRef = useRef(null);
 
-  const [clinic, setClinic] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
+  const { clinic, loading, error: loadError, notFound } = useClinic(clinicId);
+  const error = notFound
+    ? 'This clinic could not be found. It may no longer be listed.'
+    : loadError
+      ? 'We couldn’t load this clinic’s details right now. Please try again in a moment.'
+      : null;
 
+  // Count the view once the details have loaded (not again if the sheet re-renders).
   useEffect(() => {
-    setClinic(null);
-    setLoading(true);
-    setError(null);
-
-    // get_place returns null for an unknown or closed clinic.
-    rpc('get_place', { p_place_id: clinicId })
-      .then((data) => {
-        if (!data) throw new Error('not_found');
-        setClinic(data);
-        if (hasTrackedView.current !== clinicId) {
-          hasTrackedView.current = clinicId;
-          trackReferralInteraction({ interactionType: 'CLINIC_VIEWED', clinicId });
-        }
-      })
-      .catch((err) => {
-        setError(
-          err.message === 'not_found'
-            ? 'This clinic could not be found. It may no longer be listed.'
-            : 'We couldn’t load this clinic’s details right now. Please try again in a moment.'
-        );
-      })
-      .finally(() => setLoading(false));
-  }, [clinicId]);
+    if (clinic && hasTrackedView.current !== clinicId) {
+      hasTrackedView.current = clinicId;
+      trackReferralInteraction({ interactionType: 'CLINIC_VIEWED', clinicId });
+    }
+  }, [clinic, clinicId]);
 
   useEffect(() => {
     const handleKeyDown = (e) => {

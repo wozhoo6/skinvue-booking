@@ -12,7 +12,7 @@
  * never block or break the referral UI, so every function here swallows its
  * own errors.
  */
-import { rpc, functionUrl } from '../lib/supabase';
+import { api } from '../api';
 
 const SESSION_ID_KEY = 'wss_session_id';
 const SCREENING_ID_KEY = 'wss_screening_id';
@@ -128,7 +128,7 @@ export function setSearchLocation(location) {
  * cache it so every later interaction in this same referral flow reuses it.
  *
  * `clinicId` is the clinic's Google place_id (the `id` of every clinic object
- * returned by Supabase). Calls the `track_referral_interaction` function.
+ * returned by the API). Calls the `track_referral_interaction` function.
  *
  * Never throws — a tracking failure must not interrupt the user's flow.
  */
@@ -139,17 +139,16 @@ export async function trackReferralInteraction({
   source = 'ai_screening_results',
 }) {
   try {
-    const data = await rpc(
-      'track_referral_interaction',
+    const data = await api.referrals.track(
       {
-        p_interaction_type: interactionType,
-        p_place_id: clinicId,
-        p_referral_id: getReferralId(),
-        p_screening_id: getOrCreateScreeningId(),
-        p_session_id: getOrCreateSessionId(),
-        p_source: source,
-        p_metadata: metadata,
-        p_search_location: getSearchLocation(),
+        interactionType,
+        placeId: clinicId,
+        referralId: getReferralId(),
+        screeningId: getOrCreateScreeningId(),
+        sessionId: getOrCreateSessionId(),
+        source,
+        metadata,
+        searchLocation: getSearchLocation(),
       },
       // A phone tap opens the dialer right away; keepalive lets the request finish anyway.
       { keepalive: true }
@@ -166,10 +165,10 @@ export async function trackReferralInteraction({
 }
 
 /**
- * Builds the URL of the `clinic-redirect` Supabase Edge Function:
- * GET {VITE_SUPABASE_URL}/functions/v1/clinic-redirect?place_id=...&type=...
+ * Builds the URL of the API's tracked redirect:
+ * GET {VITE_API_URL}/api/v1/places/{place_id}/redirect?type=...
  *
- * The function records the click event (WEBSITE_CLICKED or
+ * The API records the click event (WEBSITE_CLICKED or
  * APPOINTMENT_CLICKED) and then issues a 302 to the clinic's website
  * (appointment falls back to the website). Using this URL directly as an
  * <a href> means the click is tracked reliably by the server itself rather
@@ -179,23 +178,13 @@ export async function trackReferralInteraction({
  * @param {'website'|'appointment'} type
  */
 export function getClinicRedirectUrl(clinicId, type) {
-  const params = new URLSearchParams();
-  params.set('place_id', clinicId);
-  params.set('type', type);
-
-  const referralId = getReferralId();
-  if (referralId) params.set('referral_id', referralId);
-
-  const sessionId = getOrCreateSessionId();
-  if (sessionId) params.set('session_id', sessionId);
-
-  const screeningId = getOrCreateScreeningId();
-  if (screeningId) params.set('screening_id', screeningId);
-
-  const searchLocation = getSearchLocation();
-  if (searchLocation) params.set('search_location', searchLocation);
-
-  return `${functionUrl('clinic-redirect')}?${params.toString()}`;
+  return api.places.redirectUrl(clinicId, {
+    type,
+    referralId: getReferralId(),
+    sessionId: getOrCreateSessionId(),
+    screeningId: getOrCreateScreeningId(),
+    searchLocation: getSearchLocation(),
+  });
 }
 
 /**

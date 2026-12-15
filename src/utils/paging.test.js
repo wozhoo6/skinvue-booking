@@ -5,7 +5,7 @@ import {
   countLabel,
   csvOfPage,
   mergeById,
-  pageParams,
+  pageOptions,
   readPage,
 } from './paging';
 
@@ -83,15 +83,15 @@ describe('csvOfPage', () => {
   });
 });
 
-describe('pageParams', () => {
+describe('pageOptions', () => {
   it('leaves p_offset out of the first page', () => {
-    expect(pageParams(0)).toEqual({ p_limit: CLINIC_PAGE_SIZE, p_offset: undefined });
-    expect(pageParams()).toEqual({ p_limit: CLINIC_PAGE_SIZE, p_offset: undefined });
+    expect(pageOptions(0)).toEqual({ limit: CLINIC_PAGE_SIZE, offset: undefined });
+    expect(pageOptions()).toEqual({ limit: CLINIC_PAGE_SIZE, offset: undefined });
   });
 
   it('sends the offset for later pages', () => {
-    expect(pageParams(20)).toEqual({ p_limit: 20, p_offset: 20 });
-    expect(pageParams(40, 10)).toEqual({ p_limit: 10, p_offset: 40 });
+    expect(pageOptions(20)).toEqual({ limit: 20, offset: 20 });
+    expect(pageOptions(40, 10)).toEqual({ limit: 10, offset: 40 });
   });
 });
 

@@ -1,12 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { getReferralId, getOrCreateSessionId, getSearchLocation } from '../utils/referralTracking';
-import {
-  submitBookingRequest,
-  isRateLimitError,
-  isNotFoundError,
-  isInvalidInputError,
-} from '../lib/bookingApi';
+import { isRateLimitError, isNotFoundError, isInvalidInputError } from '../api';
+import { useSubmitBooking } from '../hooks/useSubmitBooking';
 import {
   describeUnavailableDate,
   getBookableDates,
@@ -26,9 +21,10 @@ const BOOKING_WINDOW_DAYS = 60;
 // One choice is a window on one day: from a start time to an end time.
 const EMPTY_SLOT = { date: '', from: '', to: '' };
 
-// These limits match submit_booking_request in Supabase, which re-checks them.
+// These limits match what the API re-checks on submit.
 const NAME_MAX = 100;
 const EMAIL_MAX = 254;
+const REASON_MAX = 500;
 
 /** What the patient sees for a failed submit. */
 function submitErrorMessage(err) {
@@ -52,6 +48,8 @@ function validate(form, openingHours, dateValues) {
   if (form.email.trim().length > EMAIL_MAX || !/^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/.test(form.email.trim())) {
     errors.email = 'Please enter a valid email address.';
   }
+  if (!form.reason.trim()) errors.reason = 'Please tell us the reason for your visit.';
+  else if (form.reason.trim().length > REASON_MAX) errors.reason = `Please keep this under ${REASON_MAX} characters.`;
 
   const seen = new Set();
   form.slots.forEach((slot, i) => {
@@ -100,13 +98,13 @@ function AppointmentRequestModal({ clinic, onClose }) {
     fullName: '',
     phone: '',
     email: '',
+    reason: '',
     slots: [EMPTY_SLOT, EMPTY_SLOT, EMPTY_SLOT],
     company: '', // honeypot, never shown
   });
   const [touched, setTouched] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
-  const [serverError, setServerError] = useState(null);
-  const [result, setResult] = useState(null);
+  const { submit, submitting, result, error: submitError } = useSubmitBooking();
+  const serverError = submitError ? submitErrorMessage(submitError) : null;
   const closeRef = useRef(null);
   const nameRef = useRef(null);
 
@@ -154,29 +152,18 @@ function AppointmentRequestModal({ clinic, onClose }) {
   const handleSubmit = async (e) => {
     e.preventDefault();
     setTouched(true);
-    setServerError(null);
     if (Object.keys(errors).length > 0) return;
 
-    setSubmitting(true);
-    try {
-      const data = await submitBookingRequest({
-        placeId: clinic.id,
-        fullName: form.fullName.trim().split(/\s+/).join(' '),
-        phone: form.phone.trim(),
-        email: form.email.trim(),
-        preferredTimes: form.slots.map((s) => `${s.date}T${s.from}`),
-        preferredTimesTo: form.slots.map((s) => `${s.date}T${s.to}`),
-        referralId: getReferralId() || undefined,
-        sessionId: getOrCreateSessionId() || undefined,
-        searchLocation: getSearchLocation() || undefined,
-        company: form.company || undefined,
-      });
-      setResult(data);
-    } catch (err) {
-      setServerError(submitErrorMessage(err));
-    } finally {
-      setSubmitting(false);
-    }
+    await submit({
+      placeId: clinic.id,
+      fullName: form.fullName.trim().split(/\s+/).join(' '),
+      phone: form.phone.trim(),
+      email: form.email.trim(),
+      reason: form.reason.trim(),
+      preferredTimes: form.slots.map((s) => `${s.date}T${s.from}`),
+      preferredTimesTo: form.slots.map((s) => `${s.date}T${s.to}`),
+      company: form.company,
+    });
   };
 
   return createPortal(
@@ -266,6 +253,19 @@ function AppointmentRequestModal({ clinic, onClose }) {
                     {showError('email') && <em>{errors.email}</em>}
                   </label>
                 </div>
+
+                <label className="ar-field">
+                  <span>Reason for Visit</span>
+                  <textarea
+                    rows={3}
+                    maxLength={REASON_MAX}
+                    value={form.reason}
+                    onChange={setField('reason')}
+                    aria-invalid={Boolean(showError('reason'))}
+                    placeholder="e.g. Persistent rash on my arm for two weeks"
+                  />
+                  {showError('reason') && <em>{errors.reason}</em>}
+                </label>
 
                 {/* honeypot: hidden from people, filled by bots */}
                 <input

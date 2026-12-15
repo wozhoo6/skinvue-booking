@@ -2,13 +2,6 @@ import React, { useState } from 'react';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faPenToSquare, faUserDoctor, faSave } from '@fortawesome/free-solid-svg-icons';
 import {
-  linkDermatologist,
-  setPlaceHours,
-  unhideDermatologist,
-  unlinkDermatologist,
-  updatePlace,
-} from '../../lib/placeAdminApi';
-import {
   ALL_DAY_PERIOD,
   DEFAULT_PERIOD,
   EDITOR_DAYS,
@@ -26,12 +19,8 @@ import './PlaceEditor.css';
  *
  * Google data always wins: what is entered here is only what patients see when Google
  * has no value for that field. Every field stays editable, and each one says which value
- * patients currently see. Props shared by both editors:
- *   place          admin_get_place() object
- *   adminKey       the shared admin key
- *   onPlaceChange  called with the refreshed place after every successful save
- *   notify         (text, isError) => shows the page banner
- *   errorText      (err, fallback) => banner text for an error (signs out on a bad key)
+ * patients currently see. Props shared by both editors: `place` (the admin place) and
+ * `editor` (useAdminPlace(), which saves the edits and reports the outcome).
  */
 
 const DESCRIPTION_MAX = 2000;
@@ -98,13 +87,13 @@ function TimeSelect({ value, options, onChange, label }) {
   );
 }
 
-function HoursEditor({ place, adminKey, onPlaceChange, notify, errorText }) {
+function HoursEditor({ place, editor }) {
   const initial = periodsToEditorDays(place.manual?.hours);
   const [week, setWeek] = useState(initial.days);
   const [clipped, setClipped] = useState(initial.clipped);
   const [saved, setSaved] = useState(initial.days);
-  const [busy, setBusy] = useState(false);
   const [showError, setShowError] = useState(false);
+  const busy = editor.busy === 'hours';
 
   const problem = validateEditorDays(week);
   const dirty = !sameWeek(week, saved);
@@ -128,33 +117,25 @@ function HoursEditor({ place, adminKey, onPlaceChange, notify, errorText }) {
       Fri: w.Mon.map((p) => ({ ...p })),
     }));
 
-  const save = async (periods, okText) => {
-    setBusy(true);
-    try {
-      const updated = await setPlaceHours(adminKey, place.id, periods);
-      const next = periodsToEditorDays(updated?.manual?.hours);
-      setWeek(next.days);
-      setSaved(next.days);
-      setClipped(next.clipped);
-      setShowError(false);
-      onPlaceChange(updated);
-      notify(okText);
-    } catch (err) {
-      notify(errorText(err, 'Failed to save the hours.'), true);
-    } finally {
-      setBusy(false);
-    }
+  const save = async (periods) => {
+    const updated = await editor.saveHours(periods);
+    if (!updated) return;
+    const next = periodsToEditorDays(updated.manual?.hours);
+    setWeek(next.days);
+    setSaved(next.days);
+    setClipped(next.clipped);
+    setShowError(false);
   };
 
   const handleSave = () => {
     setShowError(true);
     if (problem) return;
-    save(editorDaysToPeriods(week), 'Hours saved.');
+    save(editorDaysToPeriods(week));
   };
 
   const handleRemove = () => {
     if (!window.confirm('Remove the manual hours for this clinic?')) return;
-    save([], 'Manual hours removed.');
+    save([]);
   };
 
   let sourceNote;
@@ -276,12 +257,12 @@ function HoursEditor({ place, adminKey, onPlaceChange, notify, errorText }) {
 }
 
 /** Description, website, phone and hours. */
-export default function PlaceDetailsEditor({ place, adminKey, onPlaceChange, notify, errorText }) {
+export default function PlaceDetailsEditor({ place, editor }) {
   const manualValue = (p, field) => p.manual?.[field] || '';
   const [values, setValues] = useState(() =>
     Object.fromEntries(TEXT_FIELDS.map(({ key }) => [key, manualValue(place, key)]))
   );
-  const [saving, setSaving] = useState(false);
+  const saving = editor.busy === 'details';
   const [showErrors, setShowErrors] = useState(false);
 
   const trimmed = (key) => values[key].trim();
@@ -292,20 +273,12 @@ export default function PlaceDetailsEditor({ place, adminKey, onPlaceChange, not
     e.preventDefault();
     setShowErrors(true);
     if (changedKeys.some((key) => errors[key])) return;
-    setSaving(true);
-    try {
-      // Only the fields that changed; an empty value clears that manual value.
-      const patch = Object.fromEntries(changedKeys.map((key) => [key, trimmed(key) || null]));
-      const updated = await updatePlace(adminKey, place.id, patch);
-      setValues(Object.fromEntries(TEXT_FIELDS.map(({ key }) => [key, manualValue(updated, key)])));
-      setShowErrors(false);
-      onPlaceChange(updated);
-      notify('Clinic details saved.');
-    } catch (err) {
-      notify(errorText(err, 'Failed to save the clinic details.'), true);
-    } finally {
-      setSaving(false);
-    }
+    // Only the fields that changed; an empty value clears that manual value.
+    const patch = Object.fromEntries(changedKeys.map((key) => [key, trimmed(key) || null]));
+    const updated = await editor.saveDetails(patch);
+    if (!updated) return;
+    setValues(Object.fromEntries(TEXT_FIELDS.map(({ key }) => [key, manualValue(updated, key)])));
+    setShowErrors(false);
   };
 
   return (
@@ -361,52 +334,26 @@ export default function PlaceDetailsEditor({ place, adminKey, onPlaceChange, not
         </div>
       </form>
 
-      <HoursEditor
-        place={place}
-        adminKey={adminKey}
-        onPlaceChange={onPlaceChange}
-        notify={notify}
-        errorText={errorText}
-      />
+      <HoursEditor place={place} editor={editor} />
     </div>
   );
 }
 
 /** The dermatologists shown for a clinic: add by hand, remove manual ones, hide registry ones. */
-export function PlaceDoctorsEditor({ place, adminKey, onPlaceChange, notify, errorText }) {
+export function PlaceDoctorsEditor({ place, editor }) {
   const [name, setName] = useState('');
   const [npi, setNpi] = useState('');
-  const [busyKey, setBusyKey] = useState(null);
+  const busyKey = editor.busy;
 
   const doctors = place.dermatologists || [];
   const hidden = place.hidden_dermatologists || [];
   const npiProblem = npi.trim() && !/^\d{10}$/.test(npi.trim()) ? 'An NPI is 10 digits.' : null;
 
-  const run = async (key, action, okText, failText) => {
-    setBusyKey(key);
-    try {
-      const updated = await action();
-      onPlaceChange(updated);
-      notify(okText);
-      return true;
-    } catch (err) {
-      notify(errorText(err, failText), true);
-      return false;
-    } finally {
-      setBusyKey(null);
-    }
-  };
-
   const handleAdd = async (e) => {
     e.preventDefault();
     if (!name.trim() || npiProblem) return;
-    const ok = await run(
-      'add',
-      () => linkDermatologist(adminKey, place.id, name.trim(), npi.trim()),
-      'Dermatologist added.',
-      'Failed to add the dermatologist.'
-    );
-    if (ok) {
+    const added = await editor.addDoctor({ name: name.trim(), npi: npi.trim() });
+    if (added) {
       setName('');
       setNpi('');
     }
@@ -418,21 +365,8 @@ export function PlaceDoctorsEditor({ place, adminKey, onPlaceChange, notify, err
       ? `Remove ${doctor.name} from this clinic?`
       : `Hide ${doctor.name} from this clinic? You can restore them afterwards.`;
     if (!window.confirm(question)) return;
-    run(
-      `rm-${doctor.id}`,
-      () => unlinkDermatologist(adminKey, place.id, manual ? { linkId: doctor.link_id } : { npi: doctor.npi }),
-      manual ? 'Dermatologist removed.' : 'Dermatologist hidden.',
-      'Failed to update the dermatologist.'
-    );
+    editor.removeDoctor(doctor);
   };
-
-  const handleRestore = (doctor) =>
-    run(
-      `show-${doctor.npi}`,
-      () => unhideDermatologist(adminKey, place.id, doctor.npi),
-      'Dermatologist restored.',
-      'Failed to restore the dermatologist.'
-    );
 
   return (
     <div className="admin-dermatologists-panel">
@@ -454,7 +388,7 @@ export function PlaceDoctorsEditor({ place, adminKey, onPlaceChange, notify, err
               type="button"
               className="pe-link is-danger"
               onClick={() => handleRemove(doctor)}
-              disabled={busyKey === `rm-${doctor.id}`}
+              disabled={busyKey === `remove-${doctor.id}`}
             >
               {doctor.source === 'manual' ? 'Remove' : 'Hide'}
             </button>
@@ -476,8 +410,8 @@ export function PlaceDoctorsEditor({ place, adminKey, onPlaceChange, notify, err
                 <button
                   type="button"
                   className="pe-link"
-                  onClick={() => handleRestore(doctor)}
-                  disabled={busyKey === `show-${doctor.npi}`}
+                  onClick={() => editor.restoreDoctor(doctor.npi)}
+                  disabled={busyKey === `restore-${doctor.npi}`}
                 >
                   Restore
                 </button>
@@ -503,7 +437,7 @@ export function PlaceDoctorsEditor({ place, adminKey, onPlaceChange, notify, err
           onChange={(e) => setNpi(e.target.value)}
           aria-label="NPI (optional)"
         />
-        <button type="submit" disabled={busyKey === 'add' || !name.trim() || Boolean(npiProblem)}>
+        <button type="submit" disabled={busyKey === 'add-doctor' || !name.trim() || Boolean(npiProblem)}>
           Add doctor
         </button>
       </form>

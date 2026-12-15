@@ -1,17 +1,14 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { rpc } from '../lib/supabase';
-import { detectApproxLocation, placeLabel } from '../lib/ipLocation';
-import { countLabel, mergeById, pageParams, readPage } from '../utils/paging';
-import {
-  resetReferralId,
-  setSearchLocation,
-} from '../utils/referralTracking';
+import { placeLabel } from '../lib/ipLocation';
+import { countLabel } from '../utils/paging';
+import { resetReferralId } from '../utils/referralTracking';
 import { getTodayHoursLabel } from '../utils/clinicHours';
 import ClinicDetailsModal from '../components/ClinicDetailsModal';
 import AppointmentRequestModal from '../components/AppointmentRequestModal';
 import SiteShell from '../components/SiteShell';
 import { Icon } from '../components/Icons';
 import { useMediaQuery } from '../hooks/useMediaQuery';
+import { useClinicSearch } from '../hooks/useClinicSearch';
 import './css/DermatologistReferral.css';
 
 // "Use My Exact Location" asks the browser for the device's GPS position, so the browser
@@ -21,10 +18,7 @@ import './css/DermatologistReferral.css';
 // the related copy.
 const SHOW_USE_MY_LOCATION = true;
 
-// An IP address only gives a city-level guess, so search wider than for a GPS fix (25 km),
-// and widen once more when that finds nothing (smaller towns).
-const APPROX_RADIUS_KM = 40;
-const APPROX_WIDER_RADIUS_KM = 100;
+const SEARCH_ERROR_TEXT = 'We couldn’t load nearby clinics right now. Please try again in a moment.';
 
 const displayUrl = (url) => url.replace(/^https?:\/\//, '').replace(/\/$/, '');
 
@@ -279,23 +273,27 @@ function buildLocationError(kind, { isTouch, isSmallScreen }) {
 // cards, and a details sheet (ClinicDetailsModal) on top of the same page.
 function DermatologistReferral() {
   const hasInitialized = useRef(false);
-  const hasDetected = useRef(false);
-  // Set once the visitor picks a place themselves (a typed search, or an allowed GPS fix),
-  // so the slower automatic IP guess can never overwrite it.
-  const userSearchedRef = useRef(false);
   const locationInputRef = useRef(null);
   const locationAlertRef = useRef(null);
-  // Bumped by every new search. A reply that comes back after a newer search started (or
-  // while "show more" was loading for an older one) is ignored instead of overwriting it.
-  const searchRequestRef = useRef(0);
-  // { fn, args } of the search on screen, so "Show more" asks for the next page of THAT
-  // search (same place, same radius), not of whatever the search box says now.
-  const activeSearchRef = useRef(null);
 
-  // { city, region } while the clinics on screen come from the automatic IP guess.
-  const [approxLocation, setApproxLocation] = useState(null);
-  // Label ("Houston, TX") when the automatic search found no clinics anywhere near.
-  const [noClinicsNear, setNoClinicsNear] = useState(null);
+  // Search results and paging, the automatic IP-guess search, and "show more".
+  const {
+    clinics,
+    total,
+    hasMore,
+    hasSearched,
+    label: resultsLabel,
+    loading: resultsLoading,
+    error: searchError,
+    loadingMore,
+    moreError,
+    approxLocation,
+    noClinicsNear,
+    searchText,
+    searchNearby,
+    loadMore: loadMoreClinics,
+  } = useClinicSearch();
+  const resultsError = searchError ? SEARCH_ERROR_TEXT : null;
 
   const [locating, setLocating] = useState(false);
   // Which kind of location failure to explain ('unavailable' | 'denied' | 'timeout' |
@@ -308,18 +306,6 @@ function DermatologistReferral() {
     ? buildLocationError(locationError, { isTouch, isSmallScreen })
     : null;
   const [locationQuery, setLocationQuery] = useState('');
-
-  const [clinics, setClinics] = useState([]);
-  const [resultsLoading, setResultsLoading] = useState(false);
-  const [resultsError, setResultsError] = useState(null);
-  const [hasSearched, setHasSearched] = useState(false);
-  const [resultsLabel, setResultsLabel] = useState('');
-  // Paging of the search on screen: how many clinics match in all, whether the server has
-  // more pages, and the state of the "Show more clinics" button.
-  const [total, setTotal] = useState(0);
-  const [hasMore, setHasMore] = useState(false);
-  const [loadingMore, setLoadingMore] = useState(false);
-  const [moreError, setMoreError] = useState(false);
 
   // { id, distanceKm } of the clinic currently shown in the details modal,
   // or null when the modal is closed. Kept as page state (not a route) so
@@ -337,137 +323,6 @@ function DermatologistReferral() {
     if (hasInitialized.current) return;
     hasInitialized.current = true;
     resetReferralId();
-  }, []);
-
-  // fn/args: a Supabase function ('nearby_places' or 'search_places') and its arguments.
-  // Both are paged: this loads page one; loadMoreClinics adds the following pages.
-  const runSearch = (fn, args, label) => {
-    const requestId = ++searchRequestRef.current;
-    activeSearchRef.current = { fn, args };
-    setResultsLoading(true);
-    setResultsError(null);
-    setHasSearched(true);
-    setResultsLabel(label);
-    setLoadingMore(false);
-    setMoreError(false);
-
-    rpc(fn, { ...args, ...pageParams(0) })
-      .then((data) => {
-        if (requestId !== searchRequestRef.current) return;
-        const page = readPage(data);
-        setClinics(page.clinics);
-        setTotal(page.total);
-        setHasMore(page.hasMore);
-      })
-      .catch(() => {
-        if (requestId !== searchRequestRef.current) return;
-        setClinics([]);
-        setTotal(0);
-        setHasMore(false);
-        setResultsError('We couldn’t load nearby clinics right now. Please try again in a moment.');
-      })
-      .finally(() => {
-        if (requestId === searchRequestRef.current) setResultsLoading(false);
-      });
-  };
-
-  // "Show more clinics": the next page of the search on screen, added under what's already
-  // there. The offset is how many we already hold; a failure keeps the clinics and offers
-  // a retry.
-  const loadMoreClinics = () => {
-    const active = activeSearchRef.current;
-    if (!active || loadingMore || resultsLoading) return;
-
-    const requestId = searchRequestRef.current;
-    setLoadingMore(true);
-    setMoreError(false);
-
-    rpc(active.fn, { ...active.args, ...pageParams(clinics.length) })
-      .then((data) => {
-        if (requestId !== searchRequestRef.current) return; // a new search started meanwhile
-        const page = readPage(data);
-        setClinics((current) => mergeById(current, page.clinics));
-        setTotal(page.total);
-        setHasMore(page.hasMore);
-      })
-      .catch(() => {
-        if (requestId === searchRequestRef.current) setMoreError(true);
-      })
-      .finally(() => {
-        if (requestId === searchRequestRef.current) setLoadingMore(false);
-      });
-  };
-
-  // The automatic search from the IP guess. Unlike runSearch it stays quiet when it can't
-  // help (error, or no clinics near that area): the visitor never asked for this search,
-  // so the page just goes back to its normal "search to begin" state.
-  const runApproxSearch = async (place) => {
-    const label = placeLabel(place);
-    const requestId = ++searchRequestRef.current;
-    const isCurrent = () => requestId === searchRequestRef.current; // false once the visitor searches
-    const nearby = (radiusKm) =>
-      rpc('nearby_places', {
-        p_lat: place.lat,
-        p_lng: place.lng,
-        p_radius_km: radiusKm,
-        ...pageParams(0),
-      });
-    const backToStart = () => {
-      setHasSearched(false);
-      setResultsLabel('');
-      setTotal(0);
-      setHasMore(false);
-    };
-
-    setResultsLoading(true);
-    setResultsError(null);
-    setHasSearched(true);
-    setResultsLabel(`Near ${label}`);
-    setLoadingMore(false);
-    setMoreError(false);
-
-    try {
-      let radiusKm = APPROX_RADIUS_KM;
-      let page = readPage(await nearby(radiusKm));
-      if (page.clinics.length === 0) {
-        radiusKm = APPROX_WIDER_RADIUS_KM;
-        page = readPage(await nearby(radiusKm));
-      }
-      if (!isCurrent()) return; // the visitor searched meanwhile: their results win
-
-      if (page.clinics.length === 0) {
-        backToStart();
-        setNoClinicsNear(label);
-        return;
-      }
-      // "Show more" must keep to the radius that actually found these clinics.
-      activeSearchRef.current = {
-        fn: 'nearby_places',
-        args: { p_lat: place.lat, p_lng: place.lng, p_radius_km: radiusKm },
-      };
-      // A fixed tag for reports: how this search started, not where the person is.
-      setSearchLocation('ip_location');
-      setClinics(page.clinics);
-      setTotal(page.total);
-      setHasMore(page.hasMore);
-      setResultsLabel(
-        radiusKm === APPROX_WIDER_RADIUS_KM ? `Near ${label} (wider area)` : `Near ${label}`
-      );
-      setApproxLocation(place);
-    } catch {
-      if (isCurrent()) backToStart();
-    } finally {
-      if (isCurrent()) setResultsLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    // Once per visit (the ref also covers React StrictMode's double effect run in dev).
-    if (hasDetected.current) return;
-    hasDetected.current = true;
-    detectApproxLocation().then((place) => {
-      if (place && !userSearchedRef.current) runApproxSearch(place);
-    });
   }, []);
 
   // "Use My Exact Location" can be pressed from the banner under the results, but its
@@ -493,15 +348,7 @@ function DermatologistReferral() {
         const { latitude, longitude } = position.coords;
         // Only now, not at the click: if the prompt is denied or ignored, the approximate
         // results must stay. A real GPS fix replaces them.
-        userSearchedRef.current = true;
-        setApproxLocation(null);
-        setNoClinicsNear(null);
-        setSearchLocation(null); // no text query to associate with a geolocation-based search
-        runSearch(
-          'nearby_places',
-          { p_lat: latitude, p_lng: longitude, p_radius_km: 25 },
-          'Near Your Location'
-        );
+        searchNearby({ lat: latitude, lng: longitude });
       },
       (error) => {
         setLocating(false);
@@ -521,12 +368,8 @@ function DermatologistReferral() {
     event?.preventDefault();
     const trimmed = locationQuery.trim();
     if (!trimmed) return;
-    userSearchedRef.current = true;
-    setApproxLocation(null);
-    setNoClinicsNear(null);
     setLocationQuery(trimmed);
-    setSearchLocation(trimmed);
-    runSearch('search_places', { p_location: trimmed }, `Results for “${trimmed}”`);
+    searchText(trimmed);
   };
 
   const showList = hasSearched && !resultsLoading && !resultsError && clinics.length > 0;
