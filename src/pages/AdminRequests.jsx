@@ -248,6 +248,12 @@ export function RequestsTable({ requests, emptyText = 'No requests yet.', onClin
             />
           </span>
           <span role="cell" className="ad-td-date ad-muted">{formatTimestamp(r.created_at)}</span>
+          {r.reason && (
+            <span role="cell" className="ad-td-reason">
+              <small>Reason for visit</small>
+              {r.reason}
+            </span>
+          )}
         </div>
       ))}
     </div>

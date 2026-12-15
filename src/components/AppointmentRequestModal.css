@@ -170,6 +170,7 @@
 }
 
 .ar-field input,
+.ar-field textarea,
 .ar-slot-inputs input,
 .ar-slot-inputs select {
   width: 100%;
@@ -194,16 +195,28 @@
   cursor: pointer;
 }
 
+/* the textarea keeps the input look but grows with its text */
+.ar-field textarea {
+  height: auto;
+  min-height: 84px;
+  padding: 12px 14px;
+  font-family: inherit;
+  line-height: 1.4;
+  resize: vertical;
+}
+
 .ar-slot-inputs select:disabled {
   opacity: 0.55;
   cursor: not-allowed;
 }
 
-.ar-field input::placeholder {
+.ar-field input::placeholder,
+.ar-field textarea::placeholder {
   color: var(--mp-nav-idle);
 }
 
 .ar-field input:focus,
+.ar-field textarea:focus,
 .ar-slot-inputs input:focus,
 .ar-slot-inputs select:focus {
   outline: none;
@@ -213,6 +226,7 @@
 }
 
 .ar-field input[aria-invalid='true'],
+.ar-field textarea[aria-invalid='true'],
 .ar-slot-inputs [aria-invalid='true'] {
   border-color: var(--mh-coral);
   background-color: #fff;

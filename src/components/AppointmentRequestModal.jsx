@@ -24,6 +24,7 @@ const EMPTY_SLOT = { date: '', from: '', to: '' };
 // These limits match what the API re-checks on submit.
 const NAME_MAX = 100;
 const EMAIL_MAX = 254;
+const REASON_MAX = 500;
 
 /** What the patient sees for a failed submit. */
 function submitErrorMessage(err) {
@@ -47,6 +48,8 @@ function validate(form, openingHours, dateValues) {
   if (form.email.trim().length > EMAIL_MAX || !/^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/.test(form.email.trim())) {
     errors.email = 'Please enter a valid email address.';
   }
+  if (!form.reason.trim()) errors.reason = 'Please tell us the reason for your visit.';
+  else if (form.reason.trim().length > REASON_MAX) errors.reason = `Please keep this under ${REASON_MAX} characters.`;
 
   const seen = new Set();
   form.slots.forEach((slot, i) => {
@@ -95,6 +98,7 @@ function AppointmentRequestModal({ clinic, onClose }) {
     fullName: '',
     phone: '',
     email: '',
+    reason: '',
     slots: [EMPTY_SLOT, EMPTY_SLOT, EMPTY_SLOT],
     company: '', // honeypot, never shown
   });
@@ -155,6 +159,7 @@ function AppointmentRequestModal({ clinic, onClose }) {
       fullName: form.fullName.trim().split(/\s+/).join(' '),
       phone: form.phone.trim(),
       email: form.email.trim(),
+      reason: form.reason.trim(),
       preferredTimes: form.slots.map((s) => `${s.date}T${s.from}`),
       preferredTimesTo: form.slots.map((s) => `${s.date}T${s.to}`),
       company: form.company,
@@ -248,6 +253,19 @@ function AppointmentRequestModal({ clinic, onClose }) {
                     {showError('email') && <em>{errors.email}</em>}
                   </label>
                 </div>
+
+                <label className="ar-field">
+                  <span>Reason for Visit</span>
+                  <textarea
+                    rows={3}
+                    maxLength={REASON_MAX}
+                    value={form.reason}
+                    onChange={setField('reason')}
+                    aria-invalid={Boolean(showError('reason'))}
+                    placeholder="e.g. Persistent rash on my arm for two weeks"
+                  />
+                  {showError('reason') && <em>{errors.reason}</em>}
+                </label>
 
                 {/* honeypot: hidden from people, filled by bots */}
                 <input

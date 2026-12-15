@@ -44,7 +44,7 @@ describe('request()', () => {
 
   it('throws an ApiError with the API code and status', async () => {
     fetchMock.mockImplementationOnce(() => respond(429, { code: 'P0429', message: 'Too many requests.' }));
-    const error = await request('POST', '/booking-requests', { body: {} }).catch((e) => e);
+    const error = await request('POST', '/bookings', { body: {} }).catch((e) => e);
     expect(error).toBeInstanceOf(ApiError);
     expect(error).toMatchObject({ code: 'P0429', status: 429, message: 'Too many requests.' });
     expect(isRateLimitError(error)).toBe(true);
@@ -52,7 +52,7 @@ describe('request()', () => {
 
   it("files Laravel's code-less 422 under the bad-input code", async () => {
     fetchMock.mockImplementationOnce(() => respond(422, { message: 'The email field is required.', errors: {} }));
-    await expect(request('POST', '/booking-requests', { body: {} })).rejects.toMatchObject({
+    await expect(request('POST', '/bookings', { body: {} })).rejects.toMatchObject({
       code: '22023',
       message: 'The email field is required.',
     });
@@ -110,7 +110,7 @@ describe('public endpoints', () => {
       preferredTimesTo: ['2026-11-12T16:00'],
       company: '',
     });
-    expect(lastCall().url).toBe(`${BASE}/booking-requests`);
+    expect(lastCall().url).toBe(`${BASE}/bookings`);
     expect(lastCall().body).toEqual({
       place_id: 'p1',
       full_name: 'A B',
@@ -179,9 +179,9 @@ describe('admin endpoints', () => {
 
   it('bookings.list / setStatus / remove', async () => {
     await api.admin.bookings.list({ status: 'new', placeId: 'p1', sort: 'newest', limit: 50, offset: 0 });
-    expect(lastCall().url).toBe(`${BASE}/admin/booking-requests?status=new&place_id=p1&sort=newest&limit=50&offset=0`);
+    expect(lastCall().url).toBe(`${BASE}/admin/bookings?status=new&place_id=p1&sort=newest&limit=50&offset=0`);
     await api.admin.bookings.setStatus('12', 'booked');
-    expect(lastCall().url).toBe(`${BASE}/admin/booking-requests/12/status`);
+    expect(lastCall().url).toBe(`${BASE}/admin/bookings/12`);
     expect(lastCall().body).toEqual({ status: 'booked' });
     await api.admin.bookings.remove('12');
     expect(lastCall().init.method).toBe('DELETE');

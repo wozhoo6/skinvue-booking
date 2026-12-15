@@ -723,7 +723,7 @@
 
 .ad-tr {
   display: grid;
-  grid-template-columns: 1.2fr 1.4fr 1.2fr 1.2fr 176px 1fr;
+  grid-template-columns: 1.1fr 1.3fr 1.1fr 1.7fr 176px 1fr;
   align-items: center;
   gap: 16px;
   padding: 14px 16px;
@@ -780,6 +780,17 @@
 
 .ad-td-date {
   font-size: 0.82rem;
+}
+
+/* the patient's reason sits on its own line under the row, at full width */
+.ad-row > .ad-td-reason {
+  grid-column: 1 / -1;
+  align-items: flex-start;
+  padding-top: 10px;
+  border-top: 1px dashed var(--mh-line);
+  font-size: 0.88rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
 }
 
 /* ===== DETAIL SHEET ===== */
@@ -1050,6 +1061,7 @@
       'patient status'
       'contact contact'
       'slots slots'
+      'reason reason'
       'clinic clinic';
     gap: 8px 12px;
     padding: 16px;
@@ -1065,6 +1077,7 @@
   .ad-td-clinic { grid-area: clinic; color: var(--mp-muted); font-size: 0.85rem; }
 
   .ad-td-slot { grid-area: slots; }
+  .ad-row > .ad-td-reason { grid-area: reason; }
 
   .ad-td-date {
     display: none !important;
@@ -1437,11 +1450,13 @@
 
 .ad-times li {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 6px;
   color: var(--mp-muted);
   font-size: 0.8rem;
-  white-space: nowrap;
+  /* a window with an end time is long: wrap it rather than run into the next column */
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .ad-times li.is-first {
