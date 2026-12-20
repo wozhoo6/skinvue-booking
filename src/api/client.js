@@ -17,6 +17,7 @@ export class ApiError extends Error {
 export const isUnauthorized = (error) => error?.status === 401;
 export const isRateLimitError = (error) => error?.code === 'P0429';
 export const isNotFoundError = (error) => error?.code === 'P0002';
+export const isForbidden = (error) => error?.status === 403;
 export const isInvalidInputError = (error) => error?.code === '22023';
 
 const TOKEN_KEY = 'wss_admin_token';
@@ -89,14 +90,16 @@ export async function request(
   const qs = search.toString();
 
   const headers = { Accept: 'application/json' };
-  if (body !== undefined) headers['Content-Type'] = 'application/json'; // no body, no preflight
+  // A FormData body (photo upload) sets its own multipart Content-Type; JSON bodies set theirs here.
+  const isForm = typeof FormData !== 'undefined' && body instanceof FormData;
+  if (body !== undefined && !isForm) headers['Content-Type'] = 'application/json'; // no body, no preflight
   const bearerToken = bearer || (auth ? token : '');
   if (bearerToken) headers.Authorization = `Bearer ${bearerToken}`;
 
   const res = await fetch(`${apiUrl(path)}${qs ? `?${qs}` : ''}`, {
     method,
     headers,
-    body: body === undefined ? undefined : JSON.stringify(body),
+    body: body === undefined || isForm ? body : JSON.stringify(body),
     keepalive,
     signal,
   });

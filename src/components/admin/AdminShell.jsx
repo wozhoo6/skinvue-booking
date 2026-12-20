@@ -1,9 +1,5 @@
-import React, { useState } from 'react';
-import { Link, NavLink } from 'react-router-dom';
-import { isUnauthorized, ApiError } from '../../api';
-import { useAdminAuth } from '../../hooks/useAdminAuth';
-import { Icon, LogoMark } from '../Icons';
-import './admin.css';
+import React from 'react';
+import AccountShell from '../AccountShell';
 
 // Shared admin formatting helpers -------------------------------------------
 
@@ -76,118 +72,9 @@ export function formatTimestamp(value) {
   });
 }
 
-// Admin key gate ------------------------------------------------------------
-
-function signInErrorMessage(error) {
-  if (!error) return null;
-  if (isUnauthorized(error)) return 'That admin key isn’t valid.';
-  if (error instanceof ApiError) return error.message;
-  return 'Couldn’t reach the server.';
-}
-
-function AdminKeyGate({ onSignIn, checking, error }) {
-  const [key, setKey] = useState('');
-
-  const handleSubmit = (e) => {
-    e.preventDefault();
-    const trimmed = key.trim();
-    if (trimmed) onSignIn(trimmed);
-  };
-
-  return (
-    <div className="ad-gate">
-      <form className="ad-gate-card" onSubmit={handleSubmit}>
-        <span className="ad-gate-logo"><LogoMark /></span>
-        <h1>Admin Dashboard</h1>
-        <p>Enter your admin API key to continue.</p>
-
-        <label className="ad-field">
-          <span>Admin API Key</span>
-          <div className="ad-input-icon">
-            <Icon name="key" size={18} />
-            <input
-              type="password"
-              autoComplete="current-password"
-              autoFocus
-              value={key}
-              onChange={(e) => setKey(e.target.value)}
-              placeholder="Paste your key"
-              aria-invalid={Boolean(error)}
-            />
-          </div>
-        </label>
-
-        {error && (
-          <p className="ad-alert" role="alert">
-            <Icon name="alert" size={18} /> <span>{error}</span>
-          </p>
-        )}
-
-        <button type="submit" className="ad-btn primary block" disabled={!key.trim() || checking}>
-          {checking ? 'Checking...' : 'Continue'}
-        </button>
-        <Link to="/" className="ad-gate-back">Back to skinvue</Link>
-      </form>
-    </div>
-  );
-}
-
-// Layout ----------------------------------------------------------------------
-
-const NAV = [
-  { to: '/admin', label: 'Dashboard', icon: 'dashboard', end: true },
-  { to: '/admin/requests', label: 'Requests', icon: 'calendar' },
-  { to: '/admin/clinics', label: 'Clinics', icon: 'pin' },
-];
-
-/** Every /admin page renders inside this; nothing shows until the admin key is accepted, and a rejected token brings the gate back. */
-function AdminShell({ title, subtitle, actions, children }) {
-  const { isSignedIn, signIn, signOut, signingIn, error } = useAdminAuth();
-
-  if (!isSignedIn) {
-    return <AdminKeyGate onSignIn={signIn} checking={signingIn} error={signInErrorMessage(error)} />;
-  }
-
-  return (
-    <div className="ad-shell">
-      <header className="ad-topbar">
-        <div className="ad-topbar-inner">
-          <Link to="/admin" className="ad-brand">
-            <LogoMark />
-            <span>skinvue <em>Admin</em></span>
-          </Link>
-          <nav className="ad-nav" aria-label="Admin">
-            {NAV.map((item) => (
-              <NavLink
-                key={item.to}
-                to={item.to}
-                end={item.end}
-                className={({ isActive }) => `ad-nav-link${isActive ? ' is-active' : ''}`}
-              >
-                <Icon name={item.icon} size={18} /> {item.label}
-              </NavLink>
-            ))}
-          </nav>
-          <button type="button" className="ad-signout" onClick={signOut}>
-            Sign Out
-          </button>
-        </div>
-      </header>
-
-      <main className="ad-main">
-        {(title || actions) && (
-          <div className="ad-page-head">
-            <div>
-              {title && <h1 className="ad-page-title">{title}</h1>}
-              {subtitle && <p className="ad-page-subtitle">{subtitle}</p>}
-            </div>
-            {actions && <div className="ad-page-actions">{actions}</div>}
-          </div>
-        )}
-        {children}
-      </main>
-    </div>
-  );
+/** Every /admin page renders inside this; nothing shows until an admin signs in, and a rejected token brings the gate back. */
+function AdminShell(props) {
+  return <AccountShell role="admin" {...props} />;
 }
 
 export default AdminShell;

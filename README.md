@@ -13,6 +13,8 @@ This app was split out of the skinvue AI skin-screening app and has no connectio
 | `/admin` | Admin dashboard |
 | `/admin/requests` | Appointment requests |
 | `/admin/clinics` | Clinic and hours editor, referral analytics |
+| `/admin/accounts` | Invite, activate and suspend admins and partnered clinics |
+| `/clinic` | Clinic dashboard (Google sign-in): details, photos, requests and activity for the clinic's own places |
 
 `/dermatologist-referral` redirects to `/`. Unknown URLs redirect to `/`.
 
@@ -70,6 +72,10 @@ The admin pages are protected by a single shared admin key, not by user accounts
 2. The app sends it once to `POST /auth/admin-login` and gets back a bearer token. The token (not the key) is kept in `sessionStorage` for the browser session.
 3. The token is sent with each admin call. When it expires or is rejected (HTTP 401), the app returns to the key gate.
 
+**Google sign-in (admins and clinics).** When `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` are set, the admin gate also shows "Continue with Google", and `/clinic` uses it as its only sign-in. Supabase handles the login and the app sends its access token to the API as the bearer token (`useAuthSession` copies it into the API session). After sign-in the app asks `GET /auth/me` who it is: an admin opens `/admin`, a clinic opens `/clinic`, and the wrong area shows a pointer to the right one. Accounts are invite-only: an admin adds the email at `/admin/accounts`, and a suspended or uninvited Google account is refused with a message. The admin key keeps working next to it.
+
+**Clinic dashboard (`/clinic`).** A clinic sees only the places linked to its account. It reuses the admin editors for details, hours and doctors (through `api.clinic`), manages its photos (JPG, PNG or WebP, 5 MB, 20 per clinic), and reads its booking requests and visitor activity. Hiding a clinic and the sponsored pin stay admin-only.
+
 The key is set in the database with `select private.set_admin_key('<key>')` and must be at least 12 characters. See the `wss-clinic-referrals` repo for details.
 
 ## Project structure
@@ -80,15 +86,18 @@ src/
   pages/
     DermatologistReferral.jsx   home page
     ContactPage.jsx
-    AdminDashboard.jsx, AdminRequests.jsx, AdminClinics.jsx
+    AdminDashboard.jsx, AdminRequests.jsx, AdminClinics.jsx, AdminAccounts.jsx
+    ClinicDashboard.jsx         /clinic
     css/
   components/
     SiteShell.jsx               header, footer and phone bottom nav
+    AccountShell.jsx            sign-in card and page frame for /admin and /clinic
+    clinic/                     the clinic dashboard tabs (details, photos, activity)
     ClinicDetailsModal.jsx, AppointmentRequestModal.jsx, ContactView.jsx
     Icons.jsx
     admin/                      AdminShell (key gate), the Clinics tabs, PlaceEditor
     css/                        theme.css, SiteShell.css, ContactView.css
-  hooks/                        state and loading for each feature (useAdminAuth, useBookingRequests, ...)
+  hooks/                        state and loading for each feature (useAuthSession, useBookingRequests, ...)
   api/                          fetch, token session and one file per resource
   lib/                          ipLocation
   utils/                        clinicHours, hoursEditor, paging, referralReport, referralTracking

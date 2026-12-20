@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.stubEnv('VITE_API_URL', 'https://api.test/');
 
-const { api, request, session, ApiError, isUnauthorized, isRateLimitError } = await import('./index');
+const { api, request, session, ApiError, isUnauthorized, isForbidden, isRateLimitError } = await import('./index');
 
 const respond = (status, body) =>
   Promise.resolve({
@@ -21,7 +21,7 @@ afterEach(() => vi.unstubAllGlobals());
 
 const lastCall = () => {
   const [url, init] = fetchMock.mock.calls.at(-1);
-  return { url, init, body: init.body ? JSON.parse(init.body) : undefined };
+  return { url, init, body: typeof init.body === 'string' ? JSON.parse(init.body) : undefined };
 };
 const BASE = 'https://api.test/api/v1';
 
@@ -185,6 +185,61 @@ describe('admin endpoints', () => {
     expect(lastCall().body).toEqual({ status: 'booked' });
     await api.admin.bookings.remove('12');
     expect(lastCall().init.method).toBe('DELETE');
+  });
+});
+
+describe('account and clinic endpoints', () => {
+  beforeEach(() => session.setToken('tok'));
+
+  it('accounts.invite sends snake_case and drops blanks; update keeps only what changed', async () => {
+    await api.admin.accounts.invite({ name: 'Dr. Lee', email: 'lee@x.com', role: 'clinic', placeIds: ['p1'] });
+    expect(lastCall().url).toBe(`${BASE}/admin/accounts`);
+    expect(lastCall().body).toEqual({ name: 'Dr. Lee', email: 'lee@x.com', role: 'clinic', place_ids: ['p1'] });
+
+    await api.admin.accounts.update('a1', { status: 'suspended' });
+    expect(lastCall().url).toBe(`${BASE}/admin/accounts/a1`);
+    expect(lastCall().init.method).toBe('PATCH');
+    expect(lastCall().body).toEqual({ status: 'suspended' });
+  });
+
+  it('clinic edits go to /clinic/places with the same bodies as the admin ones', async () => {
+    await api.clinic.update('p1', { phone: '555' });
+    expect(lastCall().url).toBe(`${BASE}/clinic/places/p1`);
+    expect(lastCall().body).toEqual({ phone: '555' });
+    await api.clinic.setHours('p1', []);
+    expect(lastCall().body).toEqual({ periods: [] });
+    await api.clinic.unlinkDermatologist('p1', { npi: '123' });
+    expect(lastCall().init.method).toBe('DELETE');
+    expect(lastCall().body).toEqual({ npi: '123' });
+  });
+
+  it('clinic reads send snake_case filters and the token', async () => {
+    await api.clinic.bookings({ status: 'new', placeId: 'p1', limit: 50 });
+    expect(lastCall().url).toBe(`${BASE}/clinic/bookings?status=new&place_id=p1&limit=50`);
+    expect(lastCall().init.headers.Authorization).toBe('Bearer tok');
+    await api.clinic.referralSummary({ clinicId: 'p1', dateFrom: '2026-12-01' });
+    expect(lastCall().url).toBe(`${BASE}/clinic/referrals/summary?clinic_id=p1&date_from=2026-12-01`);
+  });
+
+  it('a photo upload is multipart: a FormData body and no JSON Content-Type', async () => {
+    const file = new File(['x'], 'front.jpg', { type: 'image/jpeg' });
+    await api.clinic.media.upload('p1', file);
+    const { url, init } = lastCall();
+    expect(url).toBe(`${BASE}/clinic/places/p1/media`);
+    expect(init.method).toBe('POST');
+    expect(init.body).toBeInstanceOf(FormData);
+    expect(init.body.get('file')).toBeInstanceOf(File);
+    expect(init.headers['Content-Type']).toBeUndefined();
+    await api.clinic.media.remove('m1');
+    expect(lastCall().url).toBe(`${BASE}/clinic/media/m1`);
+  });
+
+  it('a 403 from a Google sign-in keeps its code', async () => {
+    fetchMock.mockImplementationOnce(() => respond(403, { code: 'account_suspended', message: 'Suspended.' }));
+    const error = await api.auth.me().catch((e) => e);
+    expect(isForbidden(error)).toBe(true);
+    expect(error.code).toBe('account_suspended');
+    expect(session.getToken()).toBe('tok'); // only a 401 ends the session
   });
 });
 
