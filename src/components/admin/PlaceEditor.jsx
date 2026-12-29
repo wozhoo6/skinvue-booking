@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faPenToSquare, faUserDoctor, faSave } from '@fortawesome/free-solid-svg-icons';
+import { faSave } from '@fortawesome/free-solid-svg-icons';
 import {
   ALL_DAY_PERIOD,
   DEFAULT_PERIOD,
@@ -12,68 +12,149 @@ import {
   startOptions,
   validateEditorDays,
 } from '../../utils/hoursEditor';
+import {
+  ADDRESS_KEYS,
+  MAX_LENGTH,
+  buildPatch,
+  customAvailable,
+  doctorVisible,
+  fieldError,
+  formValues,
+  hoursSummary,
+  pickKeys,
+  weekSummary,
+} from '../../utils/placeFields';
 import './PlaceEditor.css';
 
 /**
- * Manual details for a clinic whose Google data is missing or wrong.
- *
- * Google data always wins: what is entered here is only what patients see when Google
- * has no value for that field. Every field stays editable, and each one says which value
- * patients currently see. Props shared by both editors: `place` (the admin place) and
- * `editor` (useAdminPlace(), which saves the edits and reports the outcome).
+ * A clinic's custom details, hours and doctors, each with a switch choosing what visitors see.
+ * Saving only stores values; the switches apply at once and there is no fallback between sources.
+ * Props shared by both editors: `place` (the admin place) and `editor` (useAdminPlace()).
  */
 
-const DESCRIPTION_MAX = 2000;
-const WEBSITE_MAX = 500;
-
-// Same rules as admin_update_place, so a bad value is caught before the round trip.
-function textFieldError(field, value) {
-  if (!value) return null;
-  if (field === 'description' && value.length > DESCRIPTION_MAX) {
-    return `Keep the description to ${DESCRIPTION_MAX} characters or fewer.`;
-  }
-  if (field === 'website' && (value.length > WEBSITE_MAX || !/^https?:\/\/\S+$/i.test(value))) {
-    return 'Enter a full web address starting with http:// or https://.';
-  }
-  if (field === 'phone' && !/^[0-9+()xX. -]{7,30}$/.test(value)) {
-    return 'Use 7 to 30 characters: digits, spaces and + ( ) - . x';
-  }
-  return null;
-}
-
 const TEXT_FIELDS = [
+  { key: 'name', label: 'Name', placeholder: 'Clinic name' },
+  { key: 'address', label: 'Address', keys: ADDRESS_KEYS },
   { key: 'description', label: 'Description', multiline: true, placeholder: 'A short description of the clinic' },
-  { key: 'website', label: 'Website', placeholder: 'https://example.com' },
-  { key: 'phone', label: 'Phone', placeholder: '(555) 123-4567' },
+  { key: 'website', label: 'Website', type: 'url', placeholder: 'https://example.com' },
+  { key: 'phone', label: 'Phone', type: 'tel', placeholder: '(555) 123-4567' },
 ];
 
-/** Who supplies the value patients see for one field. */
-function fieldSource(place, field) {
-  if (place.scraped?.[field]) return 'google';
-  if (place.manual?.[field]) return 'manual';
-  return 'none';
+const ADDRESS_INPUTS = [
+  { key: 'address', label: 'Street', wide: true },
+  { key: 'city', label: 'City' },
+  { key: 'state', label: 'State' },
+  { key: 'zip', label: 'ZIP' },
+  { key: 'lat', label: 'Latitude' },
+  { key: 'lng', label: 'Longitude' },
+];
+
+const SOURCE_OPTIONS = [
+  { value: false, text: 'Google' },
+  { value: true, text: 'Custom' },
+];
+
+const DOCTOR_OPTIONS = [
+  { value: 'google', text: 'Google' },
+  { value: 'custom', text: 'Custom' },
+  { value: 'both', text: 'Both' },
+];
+
+/** Choice of what visitors see; clicking applies it immediately. The first option is always available. */
+function SourceSwitch({ field, label, options, value, place, editor, hint }) {
+  const available = customAvailable(place, field);
+  const busy = Boolean(editor.busy?.startsWith('display-'));
+  return (
+    <div className="pe-switch-wrap">
+      <div className="pe-switch" role="group" aria-label={`${label} shown to visitors`}>
+        {options.map((option, i) => (
+          <button
+            key={option.text}
+            type="button"
+            aria-pressed={value === option.value}
+            disabled={busy || (i > 0 && !available)}
+            onClick={() => value !== option.value && editor.setDisplay(field, option.value)}
+          >
+            {option.text}
+          </button>
+        ))}
+      </div>
+      {!available && <span className="pe-switch-hint">{hint}</span>}
+    </div>
+  );
 }
 
-function SourceNote({ source, label }) {
-  if (source === 'google') {
-    return (
-      <p className="pe-note">
-        <span className="pe-tag is-google">Google</span> Google’s value is shown to patients. What you enter here is
-        kept as a fallback.
-      </p>
-    );
-  }
-  if (source === 'manual') {
-    return (
-      <p className="pe-note">
-        <span className="pe-tag is-manual">Manual</span> Patients see what you entered here.
-      </p>
-    );
-  }
+/** One line of the profile: what visitors see now, opening to the controls that change it. */
+function Row({ label, value, source, unsaved, children }) {
   return (
-    <p className="pe-note">
-      <span className="pe-tag">Empty</span> No {label.toLowerCase()} on file. Patients see nothing for this yet.
-    </p>
+    <details className="pe-row">
+      <summary>
+        <span className="pe-row-label">{label}</span>
+        <span className="pe-row-value">{value || <em>Nothing shown</em>}</span>
+        <span className="pe-row-meta">
+          {unsaved && <span className="pe-unsaved">Unsaved</span>}
+          <span className={`pe-tag ${source === 'Google' ? 'is-google' : 'is-custom'}`}>{source}</span>
+          <span className="pe-row-action" aria-hidden="true" />
+        </span>
+      </summary>
+      <div className="pe-row-body">{children}</div>
+    </details>
+  );
+}
+
+function FieldSwitch({ field, label, place, editor, hint = 'Save a custom value to switch it on.' }) {
+  return (
+    <div className="pe-field-head">
+      <span className="pe-show">Show visitors</span>
+      <SourceSwitch
+        field={field}
+        label={label}
+        options={SOURCE_OPTIONS}
+        value={Boolean(place.display?.[field])}
+        place={place}
+        editor={editor}
+        hint={hint}
+      />
+    </div>
+  );
+}
+
+function GoogleValue({ field, scraped }) {
+  if (field === 'address') {
+    const { address, city, state, zip, lat, lng } = scraped || {};
+    const lines = [address, [city, state, zip].filter(Boolean).join(', ')];
+    if (lat != null && lng != null) lines.push(`${lat}, ${lng}`);
+    const filled = lines.filter(Boolean);
+    return filled.length ? filled.map((line, i) => <span key={i}>{line}</span>) : <em>Nothing on Google</em>;
+  }
+  const value = scraped?.[field];
+  if (!value) return <em>Nothing on Google</em>;
+  if (field === 'website') {
+    return (
+      <a href={value} target="_blank" rel="noopener noreferrer">{value}</a>
+    );
+  }
+  return <span>{value}</span>;
+}
+
+function GoogleHours({ scraped }) {
+  const week = weekSummary(scraped?.hours);
+  return (
+    <div className="pe-google">
+      <span className="pe-tag is-google">Google</span>
+      {week ? (
+        <dl className="pe-google-week">
+          {week.map(([day, text]) => (
+            <div key={day}>
+              <dt>{day}</dt>
+              <dd>{text}</dd>
+            </div>
+          ))}
+        </dl>
+      ) : (
+        <span>{scraped?.hours_text || <em>Nothing on Google</em>}</span>
+      )}
+    </div>
   );
 }
 
@@ -134,37 +215,36 @@ function HoursEditor({ place, editor }) {
   };
 
   const handleRemove = () => {
-    if (!window.confirm('Remove the manual hours for this clinic?')) return;
+    if (!window.confirm('Remove the custom hours for this clinic?')) return;
     save([]);
   };
 
-  let sourceNote;
-  if (place.hours_source === 'google') {
-    sourceNote = (
-      <>
-        <span className="pe-tag is-google">Google</span> Google’s hours are shown to patients. Hours entered here are
-        kept as a fallback.
-      </>
-    );
-  } else if (place.hours_source === 'manual') {
-    sourceNote = (
-      <>
-        <span className="pe-tag is-manual">Manual</span> Patients see these hours.
-      </>
-    );
-  } else {
-    sourceNote = (
-      <>
-        <span className="pe-tag">Empty</span> No hours on file. Patients see that the clinic hasn’t listed its hours,
-        and booking offers weekdays 8 AM to 6 PM.
-      </>
-    );
-  }
+  const useCustom = Boolean(place.display?.hours);
+  const nothingShown = !useCustom && !place.scraped?.hours?.length && !place.scraped?.has_hours;
+
+  const shownHours = hoursSummary(useCustom ? place.manual?.hours : place.scraped?.hours);
 
   return (
-    <div className="pe-block">
-      <h4 className="pe-block-title">Opening hours</h4>
-      <p className="pe-note">{sourceNote}</p>
+    <Row
+      label="Opening hours"
+      value={shownHours || (!useCustom && place.scraped?.hours_text)}
+      source={useCustom ? 'Custom' : 'Google'}
+      unsaved={dirty}
+    >
+      <FieldSwitch
+        field="hours"
+        label="Opening hours"
+        place={place}
+        editor={editor}
+        hint="Save at least one opening period to switch it on."
+      />
+      {nothingShown && (
+        <p className="pe-note">
+          Visitors see that the clinic hasn’t listed its hours, and booking offers weekdays 8 AM to 6 PM.
+        </p>
+      )}
+      <GoogleHours scraped={place.scraped} />
+      <span className="pe-tag is-custom">Custom</span>
       {clipped && (
         <p className="pe-warn">
           Some saved hours run past midnight. This editor can’t show that, so they appear here ending at midnight.
@@ -240,106 +320,151 @@ function HoursEditor({ place, editor }) {
       {showError && problem && <p className="pe-error" role="alert">{problem}</p>}
 
       <div className="pe-actions">
-        <button type="button" className="admin-new-btn" onClick={handleSave} disabled={busy || !dirty}>
+        <button type="button" className="pe-save" onClick={handleSave} disabled={busy || !dirty}>
           <FontAwesomeIcon icon={faSave} /> {busy ? 'Saving...' : 'Save hours'}
         </button>
+        {dirty && <span className="pe-unsaved">Unsaved changes</span>}
         <button type="button" className="admin-log-clear-btn pe-btn-inline" onClick={copyMondayToWeekdays} disabled={busy}>
           Copy Monday to Tue–Fri
         </button>
         {hasManual && (
           <button type="button" className="admin-log-clear-btn pe-btn-inline" onClick={handleRemove} disabled={busy}>
-            Remove manual hours
+            Remove custom hours
           </button>
         )}
       </div>
-    </div>
+    </Row>
   );
 }
 
-/** Description, website, phone and hours. */
+/** What visitors currently see for one field, as one line. */
+function shownValue(place, key) {
+  if (key !== 'address') return place[key];
+  return [place.address, place.city, [place.state, place.zip].filter(Boolean).join(' ')].filter(Boolean).join(', ');
+}
+
+/** Name, address, description, website, phone and hours, one row each with its own Save. */
 export default function PlaceDetailsEditor({ place, editor }) {
-  const manualValue = (p, field) => p.manual?.[field] || '';
-  const [values, setValues] = useState(() =>
-    Object.fromEntries(TEXT_FIELDS.map(({ key }) => [key, manualValue(place, key)]))
-  );
+  const [values, setValues] = useState(() => formValues(place));
+  const [checked, setChecked] = useState([]);
+  const [savingRow, setSavingRow] = useState(null);
   const saving = editor.busy === 'details';
-  const [showErrors, setShowErrors] = useState(false);
 
-  const trimmed = (key) => values[key].trim();
-  const errors = Object.fromEntries(TEXT_FIELDS.map(({ key }) => [key, textFieldError(key, trimmed(key))]));
-  const changedKeys = TEXT_FIELDS.map(({ key }) => key).filter((key) => trimmed(key) !== manualValue(place, key));
+  const patch = buildPatch(place, values);
+  const set = (key) => (e) => setValues({ ...values, [key]: e.target.value });
 
-  const handleSave = async (e) => {
+  // Saves one row only, so unsaved typing in the other rows stays.
+  const handleSave = (row, keys) => async (e) => {
     e.preventDefault();
-    setShowErrors(true);
-    if (changedKeys.some((key) => errors[key])) return;
-    // Only the fields that changed; an empty value clears that manual value.
-    const patch = Object.fromEntries(changedKeys.map((key) => [key, trimmed(key) || null]));
-    const updated = await editor.saveDetails(patch);
+    setChecked((current) => [...current, ...keys]);
+    if (keys.some((key) => key in patch && fieldError(key, values[key]))) return;
+    setSavingRow(row);
+    const updated = await editor.saveDetails(pickKeys(patch, keys));
     if (!updated) return;
-    setValues(Object.fromEntries(TEXT_FIELDS.map(({ key }) => [key, manualValue(updated, key)])));
-    setShowErrors(false);
+    setValues((current) => ({ ...current, ...pickKeys(formValues(updated), keys) }));
+    setChecked((current) => current.filter((key) => !keys.includes(key)));
+  };
+
+  const errorFor = (key) => {
+    const message = checked.includes(key) && fieldError(key, values[key]);
+    return message ? <p className="pe-error" role="alert">{message}</p> : null;
   };
 
   return (
-    <div className="admin-form-section pe-section">
-      <h3 className="admin-form-section-title">
-        <FontAwesomeIcon icon={faPenToSquare} /> Edit details
-      </h3>
-      <p className="admin-field-help">
-        Fill in what Google doesn’t have. Google’s data always takes priority; anything you enter is only shown to
-        patients when Google has nothing for that field.
-      </p>
+    <div className="pe-rows">
+      {TEXT_FIELDS.map(({ key, label, keys = [key], multiline, type = 'text', placeholder }) => {
+        const unsaved = keys.some((k) => k in patch);
+        return (
+          <Row
+            key={key}
+            label={label}
+            value={shownValue(place, key)}
+            source={place.display?.[key] ? 'Custom' : 'Google'}
+            unsaved={unsaved}
+          >
+            <FieldSwitch
+              field={key}
+              label={label}
+              place={place}
+              editor={editor}
+              hint={key === 'address' ? 'Save all six address values to switch it on.' : undefined}
+            />
+            <form onSubmit={handleSave(key, keys)} noValidate>
+            <div className="pe-compare">
+              <div className="pe-google">
+                <span className="pe-tag is-google">Google</span>
+                <GoogleValue field={key} scraped={place.scraped} />
+              </div>
 
-      <form onSubmit={handleSave} noValidate>
-        {TEXT_FIELDS.map(({ key, label, multiline, placeholder }) => (
-          <div key={key} className="pe-block admin-form-row">
-            <label htmlFor={`pe-${key}`}>{label}</label>
-            {multiline ? (
-              <textarea
-                id={`pe-${key}`}
-                rows={4}
-                value={values[key]}
-                placeholder={placeholder}
-                onChange={(e) => setValues({ ...values, [key]: e.target.value })}
-              />
-            ) : (
-              <input
-                id={`pe-${key}`}
-                type={key === 'phone' ? 'tel' : 'url'}
-                value={values[key]}
-                placeholder={placeholder}
-                onChange={(e) => setValues({ ...values, [key]: e.target.value })}
-              />
-            )}
-            {multiline && (
-              <span className="pe-count">{values[key].trim().length} / {DESCRIPTION_MAX}</span>
-            )}
-            {showErrors && errors[key] && <p className="pe-error" role="alert">{errors[key]}</p>}
-            <SourceNote source={fieldSource(place, key)} label={label} />
-            {place.scraped?.[key] && (
-              <p className="pe-google-value">
-                Google: {key === 'website' ? (
-                  <a href={place.scraped[key]} target="_blank" rel="noopener noreferrer">{place.scraped[key]}</a>
-                ) : place.scraped[key]}
-              </p>
-            )}
-          </div>
-        ))}
-
-        <div className="pe-actions">
-          <button type="submit" className="admin-new-btn" disabled={saving || changedKeys.length === 0}>
-            <FontAwesomeIcon icon={faSave} /> {saving ? 'Saving...' : 'Save details'}
-          </button>
-        </div>
-      </form>
+              <div className="pe-custom admin-form-row">
+                <span className="pe-tag is-custom">Custom</span>
+                {key === 'address' ? (
+                  <>
+                    <div className="pe-address">
+                      {ADDRESS_INPUTS.map((input) => (
+                        <div key={input.key} className={input.wide ? 'is-wide' : undefined}>
+                          <label htmlFor={`pe-${input.key}`}>{input.label}</label>
+                          <input
+                            id={`pe-${input.key}`}
+                            type="text"
+                            value={values[input.key]}
+                            onChange={set(input.key)}
+                          />
+                          {errorFor(input.key)}
+                        </div>
+                      ))}
+                    </div>
+                    <p className="pe-note">
+                      To copy from Google Maps, right-click the clinic’s spot and click the two numbers: latitude comes
+                      first, then longitude.
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    {multiline ? (
+                      <textarea
+                        id={`pe-${key}`}
+                        aria-label={`Custom ${label.toLowerCase()}`}
+                        rows={4}
+                        value={values[key]}
+                        placeholder={placeholder}
+                        onChange={set(key)}
+                      />
+                    ) : (
+                      <input
+                        id={`pe-${key}`}
+                        aria-label={`Custom ${label.toLowerCase()}`}
+                        type={type}
+                        value={values[key]}
+                        placeholder={placeholder}
+                        onChange={set(key)}
+                      />
+                    )}
+                    {multiline && (
+                      <span className="pe-count">{values[key].trim().length} / {MAX_LENGTH.description}</span>
+                    )}
+                    {errorFor(key)}
+                  </>
+                )}
+              </div>
+            </div>
+              <div className="pe-actions">
+                <button type="submit" className="pe-save" disabled={saving || !unsaved}>
+                  <FontAwesomeIcon icon={faSave} />{' '}
+                  {saving && savingRow === key ? 'Saving...' : `Save ${label.toLowerCase()}`}
+                </button>
+              </div>
+            </form>
+          </Row>
+        );
+      })}
 
       <HoursEditor place={place} editor={editor} />
     </div>
   );
 }
 
-/** The dermatologists shown for a clinic: add by hand, remove manual ones, hide registry ones. */
+/** The dermatologists shown for a clinic: choose the source, add by hand, remove added ones, hide registry ones. */
 export function PlaceDoctorsEditor({ place, editor }) {
   const [name, setName] = useState('');
   const [npi, setNpi] = useState('');
@@ -347,6 +472,7 @@ export function PlaceDoctorsEditor({ place, editor }) {
 
   const doctors = place.dermatologists || [];
   const hidden = place.hidden_dermatologists || [];
+  const choice = place.display?.doctors || 'google';
   const npiProblem = npi.trim() && !/^\d{10}$/.test(npi.trim()) ? 'An NPI is 10 digits.' : null;
 
   const handleAdd = async (e) => {
@@ -368,11 +494,28 @@ export function PlaceDoctorsEditor({ place, editor }) {
     editor.removeDoctor(doctor);
   };
 
+  const shownCount = doctors.filter((doctor) => doctorVisible(doctor, choice)).length;
+
   return (
-    <div className="admin-dermatologists-panel">
-      <h3>
-        <FontAwesomeIcon icon={faUserDoctor} /> Dermatologists
-      </h3>
+    <div className="pe-rows">
+      <Row
+        label="Dermatologists"
+        value={shownCount ? `${shownCount} shown` : ''}
+        source={DOCTOR_OPTIONS.find((option) => option.value === choice)?.text}
+        unsaved={Boolean(name.trim() || npi.trim())}
+      >
+      <div className="pe-field-head">
+        <span className="pe-show">Show visitors</span>
+        <SourceSwitch
+          field="doctors"
+          label="Doctors"
+          options={DOCTOR_OPTIONS}
+          value={choice}
+          place={place}
+          editor={editor}
+          hint="Add a doctor to use Custom or Both."
+        />
+      </div>
       <ul className="admin-dermatologist-list">
         {doctors.map((doctor) => (
           <li key={doctor.id} className="pe-doctor">
@@ -380,8 +523,10 @@ export function PlaceDoctorsEditor({ place, editor }) {
               <strong>{doctor.name}</strong>
               <span className="admin-clinic-city pe-doctor-meta">
                 {doctor.npi ? `NPI ${doctor.npi}` : 'No NPI'}
-                {doctor.source === 'manual' ? ' · Added by an admin' : ` · Registry, ${doctor.confidence} confidence`}
-                {doctor.confidence !== 'high' ? ' · hidden from the public page' : ''}
+                {doctor.source === 'manual' ? ' · Custom' : ` · Registry, ${doctor.confidence} confidence`}
+              </span>
+              <span className={`pe-tag pe-visibility${doctorVisible(doctor, choice) ? ' is-google' : ''}`}>
+                {doctorVisible(doctor, choice) ? 'Shown on public page' : 'Hidden from public page'}
               </span>
             </span>
             <button
@@ -442,6 +587,7 @@ export function PlaceDoctorsEditor({ place, editor }) {
         </button>
       </form>
       {npiProblem && <p className="pe-error" role="alert">{npiProblem}</p>}
+      </Row>
     </div>
   );
 }

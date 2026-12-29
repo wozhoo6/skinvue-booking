@@ -152,6 +152,7 @@ function ClinicDetail({ editor }) {
       <PriorityEditor key={`${place.id}:${priorityKey}`} place={place} editor={editor} />
 
       <PlaceDetailsEditor key={place.id} place={place} editor={editor} />
+      <PlaceDoctorsEditor key={`doctors-${place.id}`} place={place} editor={editor} />
 
       <div className="admin-dermatologists-panel">
         <h3>
@@ -177,7 +178,6 @@ function ClinicDetail({ editor }) {
         </ul>
       </div>
 
-      <PlaceDoctorsEditor key={`doctors-${place.id}`} place={place} editor={editor} />
     </>
   );
 }

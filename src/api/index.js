@@ -10,6 +10,8 @@ import { location } from './location';
 import { adminPlaces } from './admin/places';
 import { adminReferrals } from './admin/referrals';
 import { adminBookings } from './admin/bookings';
+import { adminAccounts } from './admin/accounts';
+import { clinic } from './clinic';
 
 export const api = {
   auth,
@@ -17,7 +19,8 @@ export const api = {
   referrals,
   bookings,
   location,
-  admin: { places: adminPlaces, referrals: adminReferrals, bookings: adminBookings },
+  clinic,
+  admin: { places: adminPlaces, referrals: adminReferrals, bookings: adminBookings, accounts: adminAccounts },
 };
 
 export {
@@ -26,6 +29,7 @@ export {
   request,
   apiUrl,
   isUnauthorized,
+  isForbidden,
   isRateLimitError,
   isNotFoundError,
   isInvalidInputError,

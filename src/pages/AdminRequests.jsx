@@ -198,7 +198,8 @@ export function ClinicSheet({ request, onClose }) {
 }
 
 /** Requests table with a status dropdown on every row. Clicking a clinic
-    opens its details (onClinicClick); a status change calls onStatusChange(id, status). */
+    opens its details (onClinicClick); a status change calls onStatusChange(id, status).
+    Without onStatusChange the status is shown as a badge (the clinic's read-only view). */
 export function RequestsTable({ requests, emptyText = 'No requests yet.', onClinicClick, onStatusChange }) {
   if (requests.length === 0) return <p className="ad-empty">{emptyText}</p>;
   return (
@@ -241,11 +242,15 @@ export function RequestsTable({ requests, emptyText = 'No requests yet.', onClin
             </ol>
           </span>
           <span role="cell" className="ad-td-status">
-            <StatusSelect
-              value={r.status}
-              label={`Status for ${r.full_name}`}
-              onChange={(status) => onStatusChange(r.id, status)}
-            />
+            {onStatusChange ? (
+              <StatusSelect
+                value={r.status}
+                label={`Status for ${r.full_name}`}
+                onChange={(status) => onStatusChange(r.id, status)}
+              />
+            ) : (
+              <span className={`ad-status is-${r.status}`}>{STATUS_LABELS[r.status] || r.status}</span>
+            )}
           </span>
           <span role="cell" className="ad-td-date ad-muted">{formatTimestamp(r.created_at)}</span>
           {r.reason && (
@@ -260,7 +265,12 @@ export function RequestsTable({ requests, emptyText = 'No requests yet.', onClin
   );
 }
 
-function RequestsContent() {
+/**
+ * Filters, search, sort, the table and paging. area 'clinic' is the clinic dashboard's read-only view of its own
+ * requests (placeId narrows it to one clinic).
+ */
+export function RequestsPanel({ area = 'admin', placeId = '' }) {
+  const isAdmin = area === 'admin';
   const [clinicFor, setClinicFor] = useState(null);
   const [status, setStatus] = useState('');
   const [queryInput, setQueryInput] = useState('');
@@ -273,6 +283,8 @@ function RequestsContent() {
     query,
     sort,
     page,
+    area,
+    placeId,
   });
 
   // Search the server once typing pauses, not on every keystroke.
@@ -360,8 +372,8 @@ function RequestsContent() {
         <RequestsTable
           requests={requests}
           emptyText={emptyText}
-          onClinicClick={setClinicFor}
-          onStatusChange={changeStatus}
+          onClinicClick={isAdmin ? setClinicFor : undefined}
+          onStatusChange={isAdmin ? changeStatus : undefined}
         />
         {total > REQUEST_PAGE_SIZE && (
           <div className="ad-pager">
@@ -383,7 +395,7 @@ function RequestsContent() {
         )}
       </section>
 
-      {clinicFor && <ClinicSheet request={clinicFor} onClose={() => setClinicFor(null)} />}
+      {isAdmin && clinicFor && <ClinicSheet request={clinicFor} onClose={() => setClinicFor(null)} />}
     </>
   );
 }
@@ -394,7 +406,7 @@ function AdminRequests() {
       title="Appointment Requests"
       subtitle="People who asked us to book a dermatologist. Change a request’s status as it moves along."
     >
-      <RequestsContent />
+      <RequestsPanel />
     </AdminShell>
   );
 }

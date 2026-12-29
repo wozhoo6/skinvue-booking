@@ -4,12 +4,13 @@ import { useRequestGuard } from './useRequestGuard';
 
 /**
  * The clinic selected in the admin directory, and every edit to it (pin, enable/disable, details,
- * hours, doctors). Edits replace `place` with the refreshed copy the API returns, report the
+ * hours, doctors, which values visitors see). Edits replace `place` with the refreshed copy the API returns, report the
  * outcome through notify(text, isError) and call onChanged() so the list can refresh.
- * `busy` names the edit in flight: 'disabled', 'details', 'hours', 'add-doctor', `address-${id}`,
- * `remove-${doctorId}` or `restore-${npi}`. Edit functions resolve to a truthy value, or null on failure.
+ * `busy` names the edit in flight: 'disabled', 'details', 'hours', 'add-doctor', `display-${field}`,
+ * `address-${id}`, `remove-${doctorId}` or `restore-${npi}`. `places` is the API to call: api.admin.places, or api.clinic for a clinic's own
+ * editor (same calls, same refreshed clinic; pin and disable are admin-only). Edit functions resolve to a truthy value, or null on failure.
  */
-export function useAdminPlace({ notify, onChanged } = {}) {
+export function useAdminPlace({ notify, onChanged, places = api.admin.places } = {}) {
   const guard = useRequestGuard();
   const selected = useRef(null);
   const [placeId, setPlaceId] = useState(null);
@@ -26,7 +27,7 @@ export function useAdminPlace({ notify, onChanged } = {}) {
       setLoading(true);
       setError(null);
       try {
-        const loaded = await api.admin.places.get(id);
+        const loaded = await places.get(id);
         if (guard.isCurrent(requestId)) setPlace(loaded);
       } catch (err) {
         if (!guard.isCurrent(requestId)) return;
@@ -36,7 +37,7 @@ export function useAdminPlace({ notify, onChanged } = {}) {
         if (guard.isCurrent(requestId)) setLoading(false);
       }
     },
-    [guard]
+    [guard, places]
   );
 
   // `job(id)` resolves to the refreshed place, or with refetch the place is loaded again afterwards.
@@ -63,8 +64,6 @@ export function useAdminPlace({ notify, onChanged } = {}) {
     [select, notify, onChanged]
   );
 
-  const places = api.admin.places;
-
   const saveDetails = useCallback(
     (patch) => run('details', (id) => places.update(id, patch), 'Clinic details saved.', 'Failed to save the clinic details.'),
     [run, places]
@@ -75,8 +74,20 @@ export function useAdminPlace({ notify, onChanged } = {}) {
       run(
         'hours',
         (id) => places.setHours(id, periods),
-        periods.length ? 'Hours saved.' : 'Manual hours removed.',
+        periods.length ? 'Hours saved.' : 'Custom hours removed.',
         'Failed to save the hours.'
+      ),
+    [run, places]
+  );
+
+  // field: name | address | description | website | phone | hours (true = custom) or doctors ('google' | 'custom' | 'both').
+  const setDisplay = useCallback(
+    (field, value) =>
+      run(
+        `display-${field}`,
+        (id) => places.setDisplay(id, { [field]: value }),
+        'Display updated.',
+        'Failed to update what visitors see.'
       ),
     [run, places]
   );
@@ -153,6 +164,7 @@ export function useAdminPlace({ notify, onChanged } = {}) {
     select,
     saveDetails,
     saveHours,
+    setDisplay,
     setDisabled,
     addDoctor,
     removeDoctor,
