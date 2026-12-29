@@ -26,15 +26,7 @@ export default function ClinicDetailsTab({ placeId }) {
       {place && (
         <>
           <h2>{place.name}</h2>
-          <p className="admin-field-help">
-            {place.address}
-            {place.phone ? ` · ${place.phone}` : ''}
-          </p>
-          {place.website && (
-            <p className="admin-field-help">
-              <a href={place.website} target="_blank" rel="noopener noreferrer">{place.website}</a>
-            </p>
-          )}
+          <p className="admin-field-help">Each line shows what visitors see now. Open one to change it.</p>
           <PlaceDetailsEditor key={place.id} place={place} editor={editor} />
           <PlaceDoctorsEditor key={`doctors-${place.id}`} place={place} editor={editor} />
         </>

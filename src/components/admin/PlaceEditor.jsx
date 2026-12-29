@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faPenToSquare, faUserDoctor, faSave } from '@fortawesome/free-solid-svg-icons';
+import { faSave } from '@fortawesome/free-solid-svg-icons';
 import {
   ALL_DAY_PERIOD,
   DEFAULT_PERIOD,
@@ -13,12 +13,15 @@ import {
   validateEditorDays,
 } from '../../utils/hoursEditor';
 import {
+  ADDRESS_KEYS,
   MAX_LENGTH,
   buildPatch,
   customAvailable,
   doctorVisible,
   fieldError,
   formValues,
+  hoursSummary,
+  pickKeys,
   weekSummary,
 } from '../../utils/placeFields';
 import './PlaceEditor.css';
@@ -31,7 +34,7 @@ import './PlaceEditor.css';
 
 const TEXT_FIELDS = [
   { key: 'name', label: 'Name', placeholder: 'Clinic name' },
-  { key: 'address', label: 'Address' },
+  { key: 'address', label: 'Address', keys: ADDRESS_KEYS },
   { key: 'description', label: 'Description', multiline: true, placeholder: 'A short description of the clinic' },
   { key: 'website', label: 'Website', type: 'url', placeholder: 'https://example.com' },
   { key: 'phone', label: 'Phone', type: 'tel', placeholder: '(555) 123-4567' },
@@ -81,10 +84,28 @@ function SourceSwitch({ field, label, options, value, place, editor, hint }) {
   );
 }
 
-function FieldHeader({ field, label, place, editor, hint = 'Save a custom value to switch it on.' }) {
+/** One line of the profile: what visitors see now, opening to the controls that change it. */
+function Row({ label, value, source, unsaved, children }) {
+  return (
+    <details className="pe-row">
+      <summary>
+        <span className="pe-row-label">{label}</span>
+        <span className="pe-row-value">{value || <em>Nothing shown</em>}</span>
+        <span className="pe-row-meta">
+          {unsaved && <span className="pe-unsaved">Unsaved</span>}
+          <span className={`pe-tag ${source === 'Google' ? 'is-google' : 'is-custom'}`}>{source}</span>
+          <span className="pe-row-action" aria-hidden="true" />
+        </span>
+      </summary>
+      <div className="pe-row-body">{children}</div>
+    </details>
+  );
+}
+
+function FieldSwitch({ field, label, place, editor, hint = 'Save a custom value to switch it on.' }) {
   return (
     <div className="pe-field-head">
-      <h4 className="pe-block-title">{label}</h4>
+      <span className="pe-show">Show visitors</span>
       <SourceSwitch
         field={field}
         label={label}
@@ -201,9 +222,16 @@ function HoursEditor({ place, editor }) {
   const useCustom = Boolean(place.display?.hours);
   const nothingShown = !useCustom && !place.scraped?.hours?.length && !place.scraped?.has_hours;
 
+  const shownHours = hoursSummary(useCustom ? place.manual?.hours : place.scraped?.hours);
+
   return (
-    <div className="pe-block">
-      <FieldHeader
+    <Row
+      label="Opening hours"
+      value={shownHours || (!useCustom && place.scraped?.hours_text)}
+      source={useCustom ? 'Custom' : 'Google'}
+      unsaved={dirty}
+    >
+      <FieldSwitch
         field="hours"
         label="Opening hours"
         place={place}
@@ -305,55 +333,63 @@ function HoursEditor({ place, editor }) {
           </button>
         )}
       </div>
-    </div>
+    </Row>
   );
 }
 
-/** Name, address, description, website, phone and hours. */
+/** What visitors currently see for one field, as one line. */
+function shownValue(place, key) {
+  if (key !== 'address') return place[key];
+  return [place.address, place.city, [place.state, place.zip].filter(Boolean).join(' ')].filter(Boolean).join(', ');
+}
+
+/** Name, address, description, website, phone and hours, one row each with its own Save. */
 export default function PlaceDetailsEditor({ place, editor }) {
   const [values, setValues] = useState(() => formValues(place));
-  const [showErrors, setShowErrors] = useState(false);
+  const [checked, setChecked] = useState([]);
+  const [savingRow, setSavingRow] = useState(null);
   const saving = editor.busy === 'details';
 
   const patch = buildPatch(place, values);
   const set = (key) => (e) => setValues({ ...values, [key]: e.target.value });
 
-  const handleSave = async (e) => {
+  // Saves one row only, so unsaved typing in the other rows stays.
+  const handleSave = (row, keys) => async (e) => {
     e.preventDefault();
-    setShowErrors(true);
-    if (Object.keys(patch).some((key) => fieldError(key, values[key]))) return;
-    const updated = await editor.saveDetails(patch);
+    setChecked((current) => [...current, ...keys]);
+    if (keys.some((key) => key in patch && fieldError(key, values[key]))) return;
+    setSavingRow(row);
+    const updated = await editor.saveDetails(pickKeys(patch, keys));
     if (!updated) return;
-    setValues(formValues(updated));
-    setShowErrors(false);
+    setValues((current) => ({ ...current, ...pickKeys(formValues(updated), keys) }));
+    setChecked((current) => current.filter((key) => !keys.includes(key)));
   };
 
   const errorFor = (key) => {
-    const message = showErrors && fieldError(key, values[key]);
+    const message = checked.includes(key) && fieldError(key, values[key]);
     return message ? <p className="pe-error" role="alert">{message}</p> : null;
   };
 
   return (
-    <div className="admin-form-section pe-section">
-      <h3 className="admin-form-section-title">
-        <FontAwesomeIcon icon={faPenToSquare} /> Edit details
-      </h3>
-      <p className="admin-field-help">
-        For each field, the switch decides whether visitors see Google’s value or your custom one. Saving only stores
-        the custom value. If the chosen source is empty, visitors see nothing, and clearing a saved value switches
-        that field back to Google.
-      </p>
-
-      <form onSubmit={handleSave} noValidate>
-        {TEXT_FIELDS.map(({ key, label, multiline, type = 'text', placeholder }) => (
-          <div key={key} className="pe-block pe-field">
-            <FieldHeader
+    <div className="pe-rows">
+      {TEXT_FIELDS.map(({ key, label, keys = [key], multiline, type = 'text', placeholder }) => {
+        const unsaved = keys.some((k) => k in patch);
+        return (
+          <Row
+            key={key}
+            label={label}
+            value={shownValue(place, key)}
+            source={place.display?.[key] ? 'Custom' : 'Google'}
+            unsaved={unsaved}
+          >
+            <FieldSwitch
               field={key}
               label={label}
               place={place}
               editor={editor}
               hint={key === 'address' ? 'Save all six address values to switch it on.' : undefined}
             />
+            <form onSubmit={handleSave(key, keys)} noValidate>
             <div className="pe-compare">
               <div className="pe-google">
                 <span className="pe-tag is-google">Google</span>
@@ -412,16 +448,16 @@ export default function PlaceDetailsEditor({ place, editor }) {
                 )}
               </div>
             </div>
-          </div>
-        ))}
-
-        <div className="pe-actions pe-save-bar">
-          <button type="submit" className="pe-save" disabled={saving || Object.keys(patch).length === 0}>
-            <FontAwesomeIcon icon={faSave} /> {saving ? 'Saving...' : 'Save details'}
-          </button>
-          {Object.keys(patch).length > 0 && <span className="pe-unsaved">Unsaved changes</span>}
-        </div>
-      </form>
+              <div className="pe-actions">
+                <button type="submit" className="pe-save" disabled={saving || !unsaved}>
+                  <FontAwesomeIcon icon={faSave} />{' '}
+                  {saving && savingRow === key ? 'Saving...' : `Save ${label.toLowerCase()}`}
+                </button>
+              </div>
+            </form>
+          </Row>
+        );
+      })}
 
       <HoursEditor place={place} editor={editor} />
     </div>
@@ -458,13 +494,18 @@ export function PlaceDoctorsEditor({ place, editor }) {
     editor.removeDoctor(doctor);
   };
 
+  const shownCount = doctors.filter((doctor) => doctorVisible(doctor, choice)).length;
+
   return (
-    <div className="admin-dermatologists-panel">
-      <h3>
-        <FontAwesomeIcon icon={faUserDoctor} /> Dermatologists
-      </h3>
+    <div className="pe-rows">
+      <Row
+        label="Dermatologists"
+        value={shownCount ? `${shownCount} shown` : ''}
+        source={DOCTOR_OPTIONS.find((option) => option.value === choice)?.text}
+        unsaved={Boolean(name.trim() || npi.trim())}
+      >
       <div className="pe-field-head">
-        <p className="admin-field-help">Which doctors visitors see</p>
+        <span className="pe-show">Show visitors</span>
         <SourceSwitch
           field="doctors"
           label="Doctors"
@@ -546,6 +587,7 @@ export function PlaceDoctorsEditor({ place, editor }) {
         </button>
       </form>
       {npiProblem && <p className="pe-error" role="alert">{npiProblem}</p>}
+      </Row>
     </div>
   );
 }

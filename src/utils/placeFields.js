@@ -66,6 +66,24 @@ export function doctorVisible(doctor, choice) {
   return choice !== 'custom' && doctor.confidence === 'high';
 }
 
+export const pickKeys = (object, keys) =>
+  Object.fromEntries(keys.filter((key) => key in object).map((key) => [key, object[key]]));
+
+/** One line such as "Mon–Fri 8:00 AM – 5:00 PM; Sat …"; closed days are left out. */
+export function hoursSummary(periods) {
+  const groups = [];
+  let previous = null;
+  (weekSummary(periods) || []).forEach(([, text], i) => {
+    const short = EDITOR_DAYS[i][0];
+    if (text !== 'Closed') {
+      if (text === previous) groups[groups.length - 1].to = short;
+      else groups.push({ from: short, to: short, text });
+    }
+    previous = text;
+  });
+  return groups.map((g) => `${g.from === g.to ? g.from : `${g.from}–${g.to}`} ${g.text}`).join('; ');
+}
+
 /** [day name, hours text] rows, Monday first, or null when there are no periods. */
 export function weekSummary(periods) {
   if (!periods?.length) return null;

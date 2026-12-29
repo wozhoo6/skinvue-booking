@@ -73,3 +73,17 @@ describe('PlaceDoctorsEditor switch', () => {
     expect(button(html, 'Doctors', 'Both')).toContain('disabled');
   });
 });
+
+describe('PlaceDetailsEditor rows', () => {
+  const shown = { ...place, name: 'Google Derm', phone: '555-123-4567' };
+  const html = renderToStaticMarkup(<PlaceDetailsEditor place={shown} editor={editor} />);
+
+  it('lists each field closed, with what visitors see and its source', () => {
+    expect(html.match(/<details/g)).toHaveLength(6);
+    expect(html).not.toContain('<details class="pe-row" open');
+    const summaries = html.match(/<summary.*?<\/summary>/g).join('');
+    expect(summaries).toContain('555-123-4567');
+    expect(summaries).toContain('Mon 8:00 AM – 5:00 PM');
+    expect(summaries).not.toContain('<h');
+  });
+});

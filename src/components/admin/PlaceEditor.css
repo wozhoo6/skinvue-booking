@@ -1,8 +1,97 @@
 /* Clinic detail editor (rendered inside .admin-clinics-container, which defines the
    --text-* / --border-mod / --accent-blue variables used here). */
 
-.pe-section {
-  padding-bottom: 14px;
+/* ===== profile rows ===== */
+.pe-rows {
+  margin: 0 0 16px;
+  border: 1px solid var(--border-mod);
+  border-radius: var(--radius-md);
+  background: #fff;
+}
+
+.pe-row + .pe-row {
+  border-top: 1px solid var(--border-mod);
+}
+
+.pe-row summary {
+  display: grid;
+  grid-template-columns: 130px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 12px;
+  min-height: 52px;
+  padding: 8px 14px;
+  list-style: none;
+  cursor: pointer;
+}
+
+.pe-row summary::-webkit-details-marker {
+  display: none;
+}
+
+.pe-row summary:hover {
+  background: var(--bg-light);
+}
+
+.pe-row summary:focus-visible {
+  outline: 2px solid var(--accent-blue);
+  outline-offset: -2px;
+}
+
+.pe-row-label {
+  font-size: 0.85rem;
+  font-weight: 800;
+  color: var(--text-dark);
+}
+
+.pe-row-value {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.85rem;
+  color: var(--text-gray);
+}
+
+.pe-row-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.pe-row-action {
+  min-width: 40px;
+  text-align: right;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--accent-blue);
+}
+
+.pe-row-action::after {
+  content: 'Edit';
+}
+
+.pe-row[open] .pe-row-action::after {
+  content: 'Close';
+}
+
+.pe-row-body {
+  padding: 4px 14px 16px;
+}
+
+.pe-show {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+@media (max-width: 520px) {
+  .pe-row summary {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .pe-row-value {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
 }
 
 .pe-block {
@@ -47,10 +136,6 @@
 }
 
 /* ===== Google vs Custom ===== */
-.pe-field {
-  padding-bottom: 16px;
-  border-bottom: 1px solid var(--border-mod);
-}
 
 .pe-field-head {
   display: flex;
@@ -348,15 +433,6 @@
   font-size: 0.85rem;
   font-weight: 700;
   color: #9a5b00;
-}
-
-/* Keeps "Save details" in view while scrolling the long form. */
-.pe-save-bar {
-  position: sticky;
-  bottom: 0;
-  z-index: 2;
-  padding: 10px 0;
-  background: #fff;
 }
 
 /* ===== doctors ===== */
