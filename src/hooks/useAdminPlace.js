@@ -4,10 +4,10 @@ import { useRequestGuard } from './useRequestGuard';
 
 /**
  * The clinic selected in the admin directory, and every edit to it (pin, enable/disable, details,
- * hours, doctors). Edits replace `place` with the refreshed copy the API returns, report the
+ * hours, doctors, which values visitors see). Edits replace `place` with the refreshed copy the API returns, report the
  * outcome through notify(text, isError) and call onChanged() so the list can refresh.
- * `busy` names the edit in flight: 'disabled', 'details', 'hours', 'add-doctor', `address-${id}`,
- * `remove-${doctorId}` or `restore-${npi}`. `places` is the API to call: api.admin.places, or api.clinic for a clinic's own
+ * `busy` names the edit in flight: 'disabled', 'details', 'hours', 'add-doctor', `display-${field}`,
+ * `address-${id}`, `remove-${doctorId}` or `restore-${npi}`. `places` is the API to call: api.admin.places, or api.clinic for a clinic's own
  * editor (same calls, same refreshed clinic; pin and disable are admin-only). Edit functions resolve to a truthy value, or null on failure.
  */
 export function useAdminPlace({ notify, onChanged, places = api.admin.places } = {}) {
@@ -74,8 +74,20 @@ export function useAdminPlace({ notify, onChanged, places = api.admin.places } =
       run(
         'hours',
         (id) => places.setHours(id, periods),
-        periods.length ? 'Hours saved.' : 'Manual hours removed.',
+        periods.length ? 'Hours saved.' : 'Custom hours removed.',
         'Failed to save the hours.'
+      ),
+    [run, places]
+  );
+
+  // field: name | address | description | website | phone | hours (true = custom) or doctors ('google' | 'custom' | 'both').
+  const setDisplay = useCallback(
+    (field, value) =>
+      run(
+        `display-${field}`,
+        (id) => places.setDisplay(id, { [field]: value }),
+        'Display updated.',
+        'Failed to update what visitors see.'
       ),
     [run, places]
   );
@@ -152,6 +164,7 @@ export function useAdminPlace({ notify, onChanged, places = api.admin.places } =
     select,
     saveDetails,
     saveHours,
+    setDisplay,
     setDisabled,
     addDoctor,
     removeDoctor,

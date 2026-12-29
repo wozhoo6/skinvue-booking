@@ -162,6 +162,17 @@ describe('admin endpoints', () => {
     expect(body).toEqual({ link_id: 7 });
   });
 
+  it('places.setDisplay PATCHes only the sent switches, false kept', async () => {
+    await api.admin.places.setDisplay('p/1', { phone: false });
+    const { url, init, body } = lastCall();
+    expect(url).toBe(`${BASE}/admin/places/p%2F1/display`);
+    expect(init.method).toBe('PATCH');
+    expect(init.headers.Authorization).toBe('Bearer tok');
+    expect(body).toEqual({ phone: false });
+    await api.admin.places.setDisplay('p1', { doctors: 'both' });
+    expect(lastCall().body).toEqual({ doctors: 'both' });
+  });
+
   it('places.setPriority / clearPriority', async () => {
     await api.admin.places.setPriority({ addressId: 3, priorityRank: 1 });
     expect(lastCall().body).toEqual({ address_id: 3, priority_rank: 1 });
@@ -211,6 +222,14 @@ describe('account and clinic endpoints', () => {
     await api.clinic.unlinkDermatologist('p1', { npi: '123' });
     expect(lastCall().init.method).toBe('DELETE');
     expect(lastCall().body).toEqual({ npi: '123' });
+  });
+
+  it('clinic.setDisplay PATCHes the clinic display route, false kept', async () => {
+    await api.clinic.setDisplay('p1', { hours: false });
+    const { url, init, body } = lastCall();
+    expect(url).toBe(`${BASE}/clinic/places/p1/display`);
+    expect(init.method).toBe('PATCH');
+    expect(body).toEqual({ hours: false });
   });
 
   it('clinic reads send snake_case filters and the token', async () => {

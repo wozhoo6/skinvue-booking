@@ -15,6 +15,9 @@ export const clinic = {
   setHours: (placeId, periods) =>
     adminRequest('PUT', `/clinic/places/${seg(placeId)}/hours`, { body: { periods } }),
 
+  setDisplay: (placeId, patch) =>
+    adminRequest('PATCH', `/clinic/places/${seg(placeId)}/display`, { body: patch }),
+
   linkDermatologist: (placeId, { name, npi }) =>
     adminRequest('POST', `/clinic/places/${seg(placeId)}/dermatologists`, { body: clean({ name, npi }) }),
 

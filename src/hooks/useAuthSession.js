@@ -2,6 +2,12 @@ import { useCallback, useEffect, useState } from 'react';
 import { api, session, isUnauthorized } from '../api';
 import { supabase } from '../lib/supabase';
 
+// Each page mounts its own shell, so the last /auth/me answer is kept here to avoid re-checking on every tab change.
+let knownAccount = null;
+export const rememberAccount = (account) => {
+  knownAccount = account;
+};
+
 /**
  * The signed-in session for one area of the app (`role` is 'admin' or 'clinic'). Two ways in, one token for the API:
  * the admin key (signIn) or Google through Supabase (signInWithGoogle). A Google session's access token is copied into
@@ -15,13 +21,14 @@ import { supabase } from '../lib/supabase';
  */
 export function useAuthSession(role) {
   const [token, setToken] = useState(() => session.getToken());
-  const [account, setAccount] = useState(null);
-  const [checking, setChecking] = useState(() => Boolean(session.getToken()));
+  const [account, setAccount] = useState(() => (session.getToken() ? knownAccount : null));
+  const [checking, setChecking] = useState(() => Boolean(session.getToken()) && !knownAccount);
   const [signingIn, setSigningIn] = useState(false);
   const [error, setError] = useState(null);
 
   const endSession = useCallback(() => {
     session.clear();
+    rememberAccount(null);
     supabase?.auth.signOut();
     setToken('');
     setAccount(null);
@@ -44,16 +51,19 @@ export function useAuthSession(role) {
   // Learn who the token belongs to. A refreshed Google token only changes `token`, so it asks again quietly.
   useEffect(() => {
     if (!token) {
+      rememberAccount(null);
       setAccount(null);
       setChecking(false);
       return undefined;
     }
     let current = true;
-    setChecking(true);
+    if (!knownAccount) setChecking(true);
     api.auth
       .me()
       .then((me) => {
-        if (current) setAccount(me);
+        if (!current) return;
+        rememberAccount(me);
+        setAccount(me);
       })
       .catch((err) => {
         if (!current || isUnauthorized(err)) return; // a 401 already ended the session
@@ -71,6 +81,7 @@ export function useAuthSession(role) {
     setError(null);
     try {
       await api.auth.login(adminKey);
+      rememberAccount(null);
       setToken(session.getToken());
       return true;
     } catch (err) {

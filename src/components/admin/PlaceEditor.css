@@ -40,17 +40,142 @@
   color: var(--accent-blue);
 }
 
-.pe-tag.is-manual {
+.pe-tag.is-custom {
   border-color: #f0d9a8;
   background: #fff8e6;
   color: #8a5a00;
 }
 
-.pe-google-value {
-  margin: 4px 0 0;
-  font-size: 0.76rem;
+/* ===== Google vs Custom ===== */
+.pe-field {
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--border-mod);
+}
+
+.pe-field-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.pe-field-head .pe-block-title,
+.pe-field-head .admin-field-help {
+  margin: 0;
+}
+
+.pe-switch-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  margin-left: auto;
+}
+
+.pe-switch {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--border-mod);
+  border-radius: 999px;
+  background: #fff;
+}
+
+.pe-switch button {
+  min-height: 36px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  font-family: inherit;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--text-gray);
+  cursor: pointer;
+}
+
+.pe-switch button[aria-pressed='true'] {
+  background: var(--accent-blue);
+  color: #fff;
+}
+
+.pe-switch button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.pe-switch button:focus-visible {
+  outline: 2px solid var(--accent-blue);
+  outline-offset: 2px;
+}
+
+.pe-switch-hint {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  text-align: right;
+}
+
+.pe-compare {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  align-items: start;
+  gap: 10px;
+}
+
+.pe-google,
+.pe-custom {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 0;
+  margin: 0;
+}
+
+.pe-google {
+  font-size: 0.82rem;
   color: var(--text-gray);
   overflow-wrap: anywhere;
+}
+
+.pe-custom > :not(.pe-tag) {
+  align-self: stretch;
+}
+
+.pe-address {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.pe-address .is-wide {
+  grid-column: 1 / -1;
+}
+
+.pe-google-week {
+  margin: 0;
+}
+
+.pe-google-week div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 8px;
+}
+
+.pe-google-week dt {
+  width: 90px;
+  font-weight: 700;
+}
+
+.pe-google-week dd {
+  margin: 0;
+}
+
+.pe-visibility {
+  align-self: flex-start;
+  margin-top: 4px;
 }
 
 .pe-count {
@@ -193,6 +318,45 @@
 
 .pe-btn-inline {
   width: auto;
+}
+
+.pe-save {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 10px 24px;
+  border: 2px solid var(--mh-teal-deep);
+  border-radius: 999px;
+  background: var(--mh-teal-deep);
+  color: #fff;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.18);
+}
+
+.pe-save:disabled {
+  background: #fff;
+  color: var(--mh-teal-deep);
+  opacity: 0.55;
+  box-shadow: none;
+  cursor: default;
+}
+
+.pe-unsaved {
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: #9a5b00;
+}
+
+/* Keeps "Save details" in view while scrolling the long form. */
+.pe-save-bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  padding: 10px 0;
+  background: #fff;
 }
 
 /* ===== doctors ===== */

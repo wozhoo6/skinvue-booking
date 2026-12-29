@@ -9,9 +9,13 @@ export const adminPlaces = {
   /** Only the keys present change; null or '' clears a value. */
   update: (placeId, patch) => adminRequest('PATCH', `/admin/places/${seg(placeId)}`, { body: patch }),
 
-  /** periods: [{ day_of_week (0 = Sunday), open_time, close_time }]; [] removes the manual hours. */
+  /** periods: [{ day_of_week (0 = Sunday), open_time, close_time }]; [] removes the custom hours. */
   setHours: (placeId, periods) =>
     adminRequest('PUT', `/admin/places/${seg(placeId)}/hours`, { body: { periods } }),
+
+  /** Chooses what visitors see. true = the custom value; doctors takes 'google' | 'custom' | 'both'. */
+  setDisplay: (placeId, patch) =>
+    adminRequest('PATCH', `/admin/places/${seg(placeId)}/display`, { body: patch }),
 
   setDisabled: (placeId, disabled) =>
     adminRequest('PUT', `/admin/places/${seg(placeId)}/disabled`, { body: { disabled } }),

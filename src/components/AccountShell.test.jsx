@@ -8,6 +8,8 @@ vi.stubEnv('VITE_SUPABASE_URL', 'https://proj.supabase.test');
 vi.stubEnv('VITE_SUPABASE_PUBLISHABLE_KEY', 'public-key');
 
 const { default: AccountShell } = await import('./AccountShell');
+const { rememberAccount } = await import('../hooks/useAuthSession');
+const { session } = await import('../api');
 
 const render = (role) =>
   renderToStaticMarkup(
@@ -32,5 +34,17 @@ describe('AccountShell, signed out', () => {
     expect(html).toContain('Continue with Google');
     expect(html).not.toContain('Admin API Key');
     expect(html).not.toContain('secret page');
+  });
+});
+
+describe('AccountShell, changing pages while signed in', () => {
+  it('shows the page at once, without checking the account again', () => {
+    session.setToken('token');
+    rememberAccount({ role: 'admin' });
+    const html = render('admin');
+    expect(html).toContain('secret page');
+    expect(html).not.toContain('Checking your account');
+    session.clear();
+    rememberAccount(null);
   });
 });
